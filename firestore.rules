@@ -1,0 +1,498 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'rayanitawfiq@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isNotBanned() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == false;
+    }
+
+    function isValidLang(lang) {
+      return lang in ['badini', 'sorani', 'arabic'];
+    }
+
+    function isValidLevel(lvl) {
+      return lvl in ['A0', 'A1', 'A2', 'B1', 'B2', 'C1'];
+    }
+
+    function isValidTheme(theme) {
+      return theme in ['system', 'light', 'dark'];
+    }
+
+    function isValidPlan(plan) {
+      return plan in ['basic', 'pro'];
+    }
+
+    function isValidMessageStatus(status) {
+      return status in ['SENT', 'DELIVERED', 'SEEN'];
+    }
+
+    function isAcceptedFriend(pairId) {
+      return isValidId(pairId) &&
+             exists(/databases/$(database)/documents/friendships/$(pairId)) &&
+             get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'accepted' &&
+             request.auth.uid in get(/databases/$(database)/documents/friendships/$(pairId)).data.memberUids;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.nativeLanguage is string && isValidLang(data.nativeLanguage) &&
+             data.currentLevel is string && isValidLevel(data.currentLevel) &&
+             data.placementCompleted is bool &&
+             data.xp is int && data.xp >= 0 && data.xp <= 1000000 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.themeMode is string && isValidTheme(data.themeMode) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('plan' in data) || (data.plan is string && isValidPlan(data.plan))) &&
+             (!('banned' in data) || data.banned is bool) &&
+             (!('lastPracticeDay' in data) || (data.lastPracticeDay is string && data.lastPracticeDay.size() <= 20)) &&
+             (!('weeklyDaysMask' in data) || (data.weeklyDaysMask is int && data.weeklyDaysMask >= 0 && data.weeklyDaysMask <= 127)) &&
+             (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 100000));
+    }
+
+    function isValidLessonProgress(data) {
+      return data.lessonId is string && isValidId(data.lessonId) &&
+             data.unitId is string && isValidId(data.unitId) &&
+             data.level is string && isValidLevel(data.level) &&
+             data.stars is int && data.stars >= 0 && data.stars <= 3 &&
+             data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100 &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 100000 &&
+             data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 10000;
+    }
+
+    function isValidSpeakingAttempt(data) {
+      return data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 240 &&
+             data.score is int && data.score >= 0 && data.score <= 100 &&
+             data.mispronouncedSounds is list && data.mispronouncedSounds.size() <= 12 &&
+             (data.mispronouncedSounds.size() == 0 || data.mispronouncedSounds[0] is string) &&
+             data.advice is string && data.advice.size() >= 1 && data.advice.size() <= 600 &&
+             data.language is string && isValidLang(data.language);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.nativeLanguage is string && isValidLang(data.nativeLanguage) &&
+             data.currentLevel is string && isValidLevel(data.currentLevel) &&
+             data.xp is int && data.xp >= 0 && data.xp <= 1000000 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 100000)) &&
+             (!('online' in data) || data.online is bool) &&
+             (!('plan' in data) || (data.plan is string && isValidPlan(data.plan))) &&
+             (!('banned' in data) || data.banned is bool) &&
+             (!('lastSeenAt' in data) || (data.lastSeenAt is timestamp && data.lastSeenAt <= request.time));
+    }
+
+    function isValidSupportRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 160 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.requestedPlan == 'pro' &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+             data.status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidChatRoom(data, pairId) {
+      return data.pairId is string && data.pairId == pairId &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 1000 &&
+             data.lastSenderId is string && data.lastSenderId in data.memberUids &&
+             data.lastMessageStatus is string && isValidMessageStatus(data.lastMessageStatus) &&
+             data.lastMessageAt is timestamp && data.lastMessageAt <= request.time &&
+             (!('unreadForUid' in data) || (data.unreadForUid is string && data.unreadForUid.size() <= 128)) &&
+             (!('unreadCount' in data) || (data.unreadCount is int && data.unreadCount >= 0 && data.unreadCount <= 100000));
+    }
+
+    function isValidChatMessage(data, pairId) {
+      return data.pairId is string && data.pairId == pairId &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.senderId is string && data.senderId in data.memberUids &&
+             data.recipientId is string && data.recipientId in data.memberUids &&
+             data.senderId != data.recipientId &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.status is string && isValidMessageStatus(data.status) &&
+             (!('deliveredAt' in data) || (data.deliveredAt is timestamp && data.deliveredAt <= request.time)) &&
+             (!('seenAt' in data) || (data.seenAt is timestamp && data.seenAt <= request.time));
+    }
+
+    match /users/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin() || isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'nativeLanguage', 'currentLevel',
+                         'placementCompleted', 'xp', 'streakDays', 'themeMode',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'email', 'displayName', 'nativeLanguage', 'currentLevel',
+                         'placementCompleted', 'xp', 'streakDays', 'lastPracticeDay',
+                         'weeklyDaysMask', 'themeMode', 'photoBase64', 'plan', 'banned',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       (!('plan' in incoming()) || incoming().plan == 'basic' || isAdmin()) &&
+                       (!('banned' in incoming()) || incoming().banned == false) &&
+                       (!('email' in incoming()) || incoming().email == '' || incoming().email == request.auth.token.email) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      // Owner can update learning fields (cannot change plan, banned, or spoof email)
+      // Admin can update plan ('basic'/'pro') and banned (bool) for any learner
+      allow update: if (isOwner(userId) &&
+                        isNotBanned() &&
+                        isValidId(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().updatedAt is timestamp &&
+                        incoming().updatedAt <= request.time &&
+                        isValidUserProfile(incoming()) &&
+                        (!('email' in incoming().diff(existing()).affectedKeys()) ||
+                         incoming().email == '' ||
+                         incoming().email == request.auth.token.email) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'displayName', 'nativeLanguage', 'currentLevel',
+                          'placementCompleted', 'xp', 'streakDays', 'lastPracticeDay',
+                          'weeklyDaysMask', 'themeMode', 'photoBase64', 'email', 'updatedAt'
+                        ])) ||
+                       (isAdmin() &&
+                        isValidId(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().updatedAt is timestamp &&
+                        incoming().updatedAt <= request.time &&
+                        isValidUserProfile(incoming()) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'plan', 'banned', 'updatedAt'
+                        ]));
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /lessonProgress/{lessonId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(lessonId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isNotBanned() &&
+                         isValidId(lessonId) &&
+                         incoming().lessonId == lessonId &&
+                         incoming().keys().hasAll([
+                           'lessonId', 'unitId', 'level', 'stars', 'bestScore',
+                           'xpEarned', 'completedCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'lessonId', 'unitId', 'level', 'stars', 'bestScore',
+                           'xpEarned', 'completedCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidLessonProgress(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isNotBanned() &&
+                         isValidId(lessonId) &&
+                         incoming().lessonId == existing().lessonId &&
+                         incoming().unitId == existing().unitId &&
+                         incoming().level == existing().level &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidLessonProgress(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'stars', 'bestScore', 'xpEarned', 'completedCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(lessonId);
+      }
+
+      match /speakingAttempts/{attemptId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(attemptId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isNotBanned() &&
+                         isValidId(attemptId) &&
+                         incoming().keys().hasAll([
+                           'promptText', 'score', 'mispronouncedSounds',
+                           'advice', 'language', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'promptText', 'score', 'mispronouncedSounds',
+                           'advice', 'language', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         isValidSpeakingAttempt(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(attemptId);
+      }
+    }
+
+    match /leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isOwner(userId) &&
+                       isNotBanned() &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'nativeLanguage', 'currentLevel',
+                         'xp', 'streakDays', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'nativeLanguage', 'currentLevel',
+                         'xp', 'streakDays', 'photoBase64', 'online', 'plan', 'banned',
+                         'lastSeenAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       (!('plan' in incoming()) || incoming().plan == 'basic' || isAdmin()) &&
+                       (!('banned' in incoming()) || incoming().banned == false) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if (isOwner(userId) &&
+                        isNotBanned() &&
+                        isValidId(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().updatedAt is timestamp &&
+                        incoming().updatedAt <= request.time &&
+                        isValidLeaderboardEntry(incoming()) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'displayName', 'nativeLanguage', 'currentLevel',
+                          'xp', 'streakDays', 'photoBase64', 'online', 'lastSeenAt', 'updatedAt'
+                        ])) ||
+                       (isAdmin() &&
+                        isValidId(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().updatedAt is timestamp &&
+                        incoming().updatedAt <= request.time &&
+                        isValidLeaderboardEntry(incoming()) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'plan', 'banned', 'updatedAt'
+                        ]));
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /supportRequests/{requestId} {
+      allow get: if isValidId(requestId) &&
+                    (isAdmin() || (isSignedIn() && resource != null && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isNotBanned() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().requestedPlan == 'pro' &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'displayName', 'requestedPlan',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'displayName', 'requestedPlan',
+                         'note', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidSupportRequest(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidSupportRequest(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() || (isSignedIn() && resource != null && resource.data.userId == request.auth.uid);
+    }
+
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() &&
+                    isValidId(pairId) &&
+                    ((resource != null && request.auth.uid in existing().memberUids) ||
+                     (resource == null &&
+                      (pairId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$') ||
+                       pairId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$'))));
+
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isNotBanned() &&
+                       isValidId(pairId) &&
+                       incoming().pairId == pairId &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().recipientId != request.auth.uid &&
+                       incoming().memberUids is list &&
+                       incoming().memberUids.size() == 2 &&
+                       incoming().requesterId in incoming().memberUids &&
+                       incoming().recipientId in incoming().memberUids &&
+                       (pairId == (incoming().memberUids[0] + '_' + incoming().memberUids[1]) ||
+                        pairId == (incoming().memberUids[1] + '_' + incoming().memberUids[0])) &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'pairId', 'memberUids', 'requesterId', 'recipientId',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'pairId', 'memberUids', 'requesterId', 'recipientId',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isNotBanned() &&
+                       isValidId(pairId) &&
+                       request.auth.uid == existing().recipientId &&
+                       existing().status == 'pending' &&
+                       incoming().status == 'accepted' &&
+                       incoming().pairId == existing().pairId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid in existing().memberUids;
+    }
+
+    match /chats/{pairId} {
+      allow get: if isSignedIn() &&
+                    isValidId(pairId) &&
+                    ((resource != null && request.auth.uid in existing().memberUids) ||
+                     (resource == null && isAcceptedFriend(pairId)));
+
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isNotBanned() &&
+                       isAcceptedFriend(pairId) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'pairId', 'memberUids', 'lastMessageText', 'lastSenderId',
+                         'lastMessageStatus', 'lastMessageAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'pairId', 'memberUids', 'lastMessageText', 'lastSenderId',
+                         'lastMessageStatus', 'unreadForUid', 'unreadCount',
+                         'lastMessageAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidChatRoom(incoming(), pairId);
+
+      allow update: if isSignedIn() &&
+                       isNotBanned() &&
+                       isAcceptedFriend(pairId) &&
+                       request.auth.uid in existing().memberUids &&
+                       incoming().pairId == existing().pairId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidChatRoom(incoming(), pairId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'lastMessageText', 'lastSenderId', 'lastMessageStatus',
+                         'unreadForUid', 'unreadCount', 'lastMessageAt', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isNotBanned() &&
+                         isValidId(messageId) &&
+                         isAcceptedFriend(pairId) &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().status in ['SENT', 'DELIVERED'] &&
+                         incoming().keys().hasAll([
+                           'pairId', 'memberUids', 'senderId', 'recipientId',
+                           'text', 'status', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'pairId', 'memberUids', 'senderId', 'recipientId',
+                           'text', 'status', 'createdAt', 'deliveredAt', 'seenAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         isValidChatMessage(incoming(), pairId);
+
+        allow update: if isSignedIn() &&
+                         isNotBanned() &&
+                         isValidId(messageId) &&
+                         request.auth.uid == existing().recipientId &&
+                         incoming().status in ['DELIVERED', 'SEEN'] &&
+                         incoming().pairId == existing().pairId &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().recipientId == existing().recipientId &&
+                         incoming().text == existing().text &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidChatMessage(incoming(), pairId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'deliveredAt', 'seenAt'
+                         ]);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

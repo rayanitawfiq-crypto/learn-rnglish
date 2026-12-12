@@ -1,0 +1,189 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated learner profile, preferences, XP, photo avatar, and daily streak state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the learner." },
+        "email": { "type": "string", "description": "Learner Google email address (private to owner and admin)." },
+        "displayName": { "type": "string", "description": "Learner display name." },
+        "nativeLanguage": { "type": "string", "enum": ["badini", "sorani", "arabic"] },
+        "currentLevel": { "type": "string", "enum": ["A0", "A1", "A2", "B1", "B2", "C1"] },
+        "placementCompleted": { "type": "boolean" },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "lastPracticeDay": { "type": "string" },
+        "weeklyDaysMask": { "type": "integer" },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "photoBase64": { "type": "string", "description": "Compressed Base64 JPEG profile photo." },
+        "plan": { "type": "string", "enum": ["basic", "pro"], "description": "Subscription tier controlled by admin." },
+        "banned": { "type": "boolean", "description": "Whether account is banned by admin." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "nativeLanguage", "currentLevel",
+        "placementCompleted", "xp", "streakDays", "themeMode", "createdAt", "updatedAt"
+      ]
+    },
+    "LessonProgress": {
+      "title": "LessonProgress",
+      "description": "Per-lesson star rating and best score for a user.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string" },
+        "unitId": { "type": "string" },
+        "level": { "type": "string", "enum": ["A0", "A1", "A2", "B1", "B2", "C1"] },
+        "stars": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "completedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "lessonId", "unitId", "level", "stars", "bestScore",
+        "xpEarned", "completedCount", "createdAt", "updatedAt"
+      ]
+    },
+    "SpeakingAttempt": {
+      "title": "SpeakingAttempt",
+      "description": "Gemini multimodal audio pronunciation evaluation history.",
+      "type": "object",
+      "properties": {
+        "promptText": { "type": "string" },
+        "score": { "type": "integer" },
+        "mispronouncedSounds": { "type": "string" },
+        "advice": { "type": "string" },
+        "language": { "type": "string", "enum": ["badini", "sorani", "arabic"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["promptText", "score", "mispronouncedSounds", "advice", "language", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public-to-signed-in-users leaderboard & social directory profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "nativeLanguage": { "type": "string", "enum": ["badini", "sorani", "arabic"] },
+        "currentLevel": { "type": "string", "enum": ["A0", "A1", "A2", "B1", "B2", "C1"] },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "photoBase64": { "type": "string" },
+        "online": { "type": "boolean" },
+        "plan": { "type": "string", "enum": ["basic", "pro"] },
+        "banned": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "nativeLanguage", "currentLevel",
+        "xp", "streakDays", "createdAt", "updatedAt"
+      ]
+    },
+    "SupportRequest": {
+      "title": "SupportRequest",
+      "description": "Pro plan upgrade support request reviewed by the admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "displayName": { "type": "string" },
+        "requestedPlan": { "type": "string", "enum": ["pro"] },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "displayName", "requestedPlan", "status", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Pairwise friend request or accepted friendship between two learners.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "requesterId": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "memberUids", "requesterId", "recipientId", "status", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Saved conversation summary between two accepted friends.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "lastMessageText": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "lastMessageStatus": { "type": "string", "enum": ["SENT", "DELIVERED", "SEEN"] },
+        "unreadForUid": { "type": "string" },
+        "unreadCount": { "type": "integer" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "memberUids", "lastMessageText", "lastSenderId", "lastMessageStatus", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Saved WhatsApp-style message with SENT/DELIVERED/SEEN receipt status.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "senderId": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "text": { "type": "string" },
+        "status": { "type": "string", "enum": ["SENT", "DELIVERED", "SEEN"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "seenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "memberUids", "senderId", "recipientId", "text", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private learner profile and synced progress (admin-readable and plan/ban manageable)."
+    },
+    "/users/{userId}/lessonProgress/{lessonId}": {
+      "schema": { "$ref": "#/entities/LessonProgress" },
+      "description": "Per-lesson stars and scores owned by userId."
+    },
+    "/users/{userId}/speakingAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/SpeakingAttempt" },
+      "description": "Pronunciation evaluation history owned by userId."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public directory & leaderboard profile readable by signed-in learners and writable by owner."
+    },
+    "/supportRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SupportRequest" },
+      "description": "Pro upgrade support tickets created by learners and managed by admin."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Pairwise friend request & accepted friend status."
+    },
+    "/chats/{pairId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Conversation thread metadata between accepted friends."
+    },
+    "/chats/{pairId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Saved chat messages with WhatsApp SENT/DELIVERED/SEEN receipts."
+    }
+  }
+}
