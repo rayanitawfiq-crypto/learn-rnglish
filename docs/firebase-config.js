@@ -67,6 +67,16 @@ export function saveFirebaseWebConfig(apiKey, appId) {
   return { ...DEFAULT_FIREBASE_CONFIG, ...clean };
 }
 
+export function clearSavedFirebaseWebConfig() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_FIREBASE_CONFIG };
+}
+
 export function isFirebaseWebConfigured(cfg) {
   return Boolean(cfg && cfg.apiKey && cfg.appId && cfg.projectId);
 }

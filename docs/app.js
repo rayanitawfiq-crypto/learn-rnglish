@@ -1,6 +1,8 @@
 import {
   ADMIN_EMAIL,
+  DEFAULT_FIREBASE_CONFIG,
   FIRESTORE_DATABASE_ID,
+  clearSavedFirebaseWebConfig,
   isFirebaseWebConfigured,
   loadFirebaseWebConfig,
   saveFirebaseWebConfig
@@ -587,8 +589,19 @@ async function handleGoogleSignIn() {
   try {
     await signInWithPopup(fbAuth, provider);
   } catch (e) {
-    if (e?.code === "auth/popup-blocked" || /popup/i.test(e?.code || "")) {
+    const code = e?.code || "";
+    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || /popup/i.test(code)) {
       await signInWithRedirect(fbAuth, provider);
+    } else if (code === "auth/api-key-not-valid" || /api-key-not-valid/i.test(e?.message || "")) {
+      if (!isFirebaseWebConfigured(DEFAULT_FIREBASE_CONFIG)) {
+        state.firebaseConfig = clearSavedFirebaseWebConfig();
+        fbApp = null;
+        fbAuth = null;
+        fbDb = null;
+        fbConfigSig = "";
+      }
+      state.firebaseStatusMsg = e?.message || "Invalid Firebase Web API key.";
+      render();
     } else {
       state.firebaseStatusMsg = e?.message || "Sign-in failed.";
       render();
