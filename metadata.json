@@ -1,6 +1,6 @@
 {
-  "name": "FluentPath",
-  "description": "Mobile-first English learning app for Kurdish Badini, Kurdish Sorani, and Arabic speakers with placement test, A0-C1 units, and AI pronunciation feedback.",
+  "name": "Zimanek",
+  "description": "Zimanek - Mobile-first English learning app for Kurdish Badini, Kurdish Sorani, and Arabic speakers with placement test, A0-C1 units, and AI pronunciation feedback.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -196,6 +197,8 @@ fun FluentPathApp(
 
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var authSyncTick by remember { mutableIntStateOf(0) }
+    var deferAuthTransition by remember { mutableStateOf(false) }
     var showSplash by remember { mutableStateOf(true) }
 
     CompositionLocalProvider(LocalHaptics provides hapticsManager) {
@@ -209,7 +212,9 @@ fun FluentPathApp(
                 }
             }
         } else {
-            val user = currentUser
+            val user = remember(currentUser, authSyncTick, deferAuthTransition) {
+                if (deferAuthTransition) null else (auth.currentUser ?: currentUser)
+            }
             if (user == null) {
                 FluentPathTheme(themeMode = localTheme) {
                     // All three supported languages (Badini, Sorani, Arabic) are RTL.
@@ -227,7 +232,11 @@ fun FluentPathApp(
                                 val next = if (localTheme == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
                                 scope.launch { prefsRepo.setTheme(next) }
                             },
-                            onAuthSuccess = {}
+                            onAuthBusyChanged = { busy -> deferAuthTransition = busy },
+                            onAuthSuccess = {
+                                deferAuthTransition = false
+                                authSyncTick++
+                            }
                         )
                     }
                 }
@@ -816,7 +825,7 @@ private fun BannedAccountScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        val subject = Uri.encode("FluentPath Account Support")
+                        val subject = Uri.encode("Zimanek Account Support")
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("mailto:${VipAccessPolicy.ADMIN_EMAIL}?subject=$subject")
                         }

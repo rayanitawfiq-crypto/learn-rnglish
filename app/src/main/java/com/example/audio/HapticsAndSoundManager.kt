@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -104,7 +105,15 @@ class HapticsAndSoundManager(context: Context) {
                 } else {
                     VibrationEffect.DEFAULT_AMPLITUDE
                 }
-                vib.vibrate(VibrationEffect.createOneShot(durationMs, safeAmp))
+                val effect = VibrationEffect.createOneShot(durationMs, safeAmp)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_TOUCH)
+                        .build()
+                    vib.vibrate(effect, attrs)
+                } else {
+                    vib.vibrate(effect)
+                }
             } else {
                 @Suppress("DEPRECATION")
                 vib.vibrate(durationMs)
@@ -124,7 +133,14 @@ class HapticsAndSoundManager(context: Context) {
                 } else {
                     VibrationEffect.createWaveform(timings, -1)
                 }
-                vib.vibrate(effect)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_TOUCH)
+                        .build()
+                    vib.vibrate(effect, attrs)
+                } else {
+                    vib.vibrate(effect)
+                }
             } else {
                 @Suppress("DEPRECATION")
                 vib.vibrate(timings, -1)

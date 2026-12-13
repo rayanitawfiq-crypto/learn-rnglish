@@ -1298,7 +1298,7 @@ function renderSplash() {
         `).join("")}
       </div>
       <div class="splash-owl-wrap">${owlFaceSvg(96)}</div>
-      <h1 class="splash-title ltr">FluentPath</h1>
+      <h1 class="splash-title ltr">Zimanek</h1>
       <p class="splash-sub">${esc(uiText("app_tagline", L))}</p>
       <p style="font-size:0.9rem;color:#94A3B8;margin:0;">${esc(uiText("splash_subtitle", L))}</p>
       <div style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;margin-top:16px;">
@@ -1401,7 +1401,7 @@ function renderBanned() {
         <h2 style="margin:0;color:var(--red);">${esc(uiText("account_banned_title", L))}</h2>
         <p style="margin:0;color:var(--text-muted);">${esc(uiText("account_banned_desc", L))}</p>
         <div class="ltr" style="font-weight:700;">${esc(state.authUser?.email || "")}</div>
-        <a class="tactile-btn outline" href="mailto:${ADMIN_EMAIL}?subject=FluentPath%20Support" style="text-decoration:none;">
+        <a class="tactile-btn outline" href="mailto:${ADMIN_EMAIL}?subject=Zimanek%20Support" style="text-decoration:none;">
           ✉ ${esc(uiText("email_support_btn", L))} (${ADMIN_EMAIL})
         </a>
         <button class="tactile-btn red" data-action="signout">${esc(uiText("sign_out", L))}</button>
@@ -1681,7 +1681,7 @@ function renderVipTab() {
           <input id="upgrade-note-input" class="text-input" placeholder="${esc(uiText("upgrade_note_hint", L))}" />
           <button class="tactile-btn gold" data-action="submit-pro-request">${esc(uiText("vip_contact_support_btn", L))}</button>
         `}
-        <a class="tactile-btn outline" href="mailto:${ADMIN_EMAIL}?subject=FluentPath%20Pro%20Upgrade&body=${encodeURIComponent(email)}" style="text-decoration:none;">
+        <a class="tactile-btn outline" href="mailto:${ADMIN_EMAIL}?subject=Zimanek%20Pro%20Upgrade&body=${encodeURIComponent(email)}" style="text-decoration:none;">
           ✉ ${esc(uiText("email_support_btn", L))} (${ADMIN_EMAIL})
         </a>
       </div>

@@ -1075,6 +1075,127 @@ object Translations {
             badini = "ئاستێ خۆ هەلبژێرە و هەر وانەیەکێ دەستپێبکە:",
             sorani = "ئاستەکە هەڵبژێرە و هەر وانەیەک دەست پێ بکە:",
             arabic = "اختر أي مستوى من A0 إلى C1 لفتح دروسه مباشرة:"
+        ),
+        // --- EMAIL & PASSWORD AUTH + GOOGLE DIAGNOSTICS ---
+        "auth_sign_in_title" to LocalizedText(
+            badini = "بچۆ ژۆر بۆ هەژمارا خۆ یا Zimanek",
+            sorani = "چوونەژوورەوە بۆ هەژمارەکەت لە Zimanek",
+            arabic = "سجّل الدخول إلى حسابك في Zimanek"
+        ),
+        "auth_sign_up_title" to LocalizedText(
+            badini = "هەژمارەکێ نوی ل Zimanek دروست بکە",
+            sorani = "هەژمارێکی نوێ لە Zimanek دروست بکە",
+            arabic = "أنشئ حساباً جديداً في Zimanek"
+        ),
+        "full_name_label" to LocalizedText(
+            badini = "ناڤێ تە یێ تەمام",
+            sorani = "ناوی تەواو",
+            arabic = "الاسم الكامل"
+        ),
+        "email_label" to LocalizedText(
+            badini = "ئیمێل",
+            sorani = "ئیمەیڵ",
+            arabic = "البريد الإلكتروني"
+        ),
+        "password_label" to LocalizedText(
+            badini = "پاسۆرد",
+            sorani = "وشەی نهێنی",
+            arabic = "كلمة المرور"
+        ),
+        "sign_in_email_btn" to LocalizedText(
+            badini = "ب ئیمێل و پاسۆردی بچۆ ژۆر",
+            sorani = "چوونەژوورەوە بە ئیمەیڵ و وشەی نهێنی",
+            arabic = "تسجيل الدخول بالبريد وكلمة المرور"
+        ),
+        "create_account_btn" to LocalizedText(
+            badini = "هەژمارێ ب ئیمێلی دروست بکە",
+            sorani = "هەژمار بە ئیمەیڵ دروست بکە",
+            arabic = "إنشاء حساب بالبريد الإلكتروني"
+        ),
+        "or_divider" to LocalizedText(
+            badini = "یان",
+            sorani = "یان",
+            arabic = "أو"
+        ),
+        "forgot_password_btn" to LocalizedText(
+            badini = "پاسۆرد ژبیر کریە؟",
+            sorani = "وشەی نهێنیت لەبیرچووە؟",
+            arabic = "هل نسيت كلمة المرور؟"
+        ),
+        "password_reset_sent" to LocalizedText(
+            badini = "لینکێ نویبوونا پاسۆردی بۆ ئیمێلێ تە هاتە فرێکرن!",
+            sorani = "بەستەری گۆڕینی وشەی نهێنی بۆ ئیمەیڵەکەت نێردرا!",
+            arabic = "تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك!"
+        ),
+        "switch_to_sign_in" to LocalizedText(
+            badini = "پێشتر هەژمار هەیە؟ بچۆ ژۆر",
+            sorani = "پێشتر هەژمارت هەیە؟ بچۆ ژوورەوە",
+            arabic = "لديك حساب مسبقاً؟ سجّل الدخول"
+        ),
+        "switch_to_sign_up" to LocalizedText(
+            badini = "هەژمار نینە؟ هەژمارەکێ نوی دروست بکە",
+            sorani = "هەژمارت نییە؟ هەژمارێکی نوێ دروست بکە",
+            arabic = "ليس لديك حساب؟ أنشئ حساباً جديداً"
+        ),
+        "auth_missing_name" to LocalizedText(
+            badini = "هیڤیە ناڤێ خۆ بنڤیسە.",
+            sorani = "تکایە ناوی خۆت بنووسە.",
+            arabic = "يرجى إدخال اسمك الكامل."
+        ),
+        "auth_invalid_email" to LocalizedText(
+            badini = "هیڤیە ئیمێلەکێ دروست بنڤیسە.",
+            sorani = "تکایە ئیمەیڵێکی دروست بنووسە.",
+            arabic = "يرجى إدخال بريد إلكتروني صحيح."
+        ),
+        "auth_short_password" to LocalizedText(
+            badini = "پاسۆرد دڤێت ل کێمی ٦ پیت یان ژماران بیت.",
+            sorani = "وشەی نهێنی دەبێت لانیکەم ٦ پیت یان ژمارە بێت.",
+            arabic = "يجب أن تتكون كلمة المرور من ٦ خانات على الأقل."
+        ),
+        "auth_email_not_enabled" to LocalizedText(
+            badini = "چوونا ژۆر ب ئیمێلی هێشتا ل Firebase Console نەهاتیە چالاککرن (Authentication -> Sign-in method -> Email/Password).",
+            sorani = "چوونەژوورەوە بە ئیمەیڵ هێشتا لە Firebase Console چالاک نەکراوە (Authentication -> Sign-in method -> Email/Password).",
+            arabic = "تسجيل الدخول بالبريد الإلكتروني غير مفعّل بعد في Firebase Console (Authentication -> Sign-in method -> Email/Password)."
+        ),
+        "auth_wrong_credentials" to LocalizedText(
+            badini = "ئیمێل یان پاسۆرد خەلەتە، هیڤیە دوبارە پشکنین بکە.",
+            sorani = "ئیمەیڵ یان وشەی نهێنی هەڵەیە، تکایە دووبارە بیپشکنە.",
+            arabic = "البريد الإلكتروني أو كلمة المرور غير صحيحة."
+        ),
+        "auth_email_exists" to LocalizedText(
+            badini = "ئەڤ ئیمێلە بەرێ هەیە! تو دشێی ب ئیمێل و پاسۆردێ خۆ بچییە ژۆر.",
+            sorani = "ئەم ئیمەیڵە پێشتر تۆمار کراوە! دەتوانیت پێی بچیتە ژوورەوە.",
+            arabic = "هذا البريد مسجّل مسبقاً! يمكنك تسجيل الدخول مباشرة."
+        ),
+        "auth_network_error" to LocalizedText(
+            badini = "ئینتەرنێتێ خۆ پشکنین بکە و دوبارە هەول بدە.",
+            sorani = "تکایە ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.",
+            arabic = "يرجى التحقق من الاتصال بالإنترنت والمحاولة مجدداً."
+        ),
+        "auth_google_sha1_error" to LocalizedText(
+            badini = "چوونا ژۆر ب گووگڵی لسەر ڤی APK نەشیا ئەکاونتی ڤەکەت چونکی SHA-1 د Firebase Console دا نەهاتیە زێدەکرن. تو دشێی نوکە ب ئیمێل و پاسۆرد بچییە ژۆر، یان ڤی SHA-1 ل Firebase زێدە بکەی:",
+            sorani = "چوونەژوورەوە بە گووگڵ لەسەر ئەم APK سەرنەکەوت چونکە SHA-1 لە Firebase Console زیاد نەکراوە. ئێستا دەتوانیت بە ئیمەیڵ و وشەی نهێنی بچیتە ژوورەوە، یان ئەم SHA-1 زیاد بکە:",
+            arabic = "لم يتمكن تسجيل الدخول بجوجل على هذا الـ APK لأن بصمة SHA-1 غير مضافة في Firebase Console. يمكنك الدخول الآن بالبريد وكلمة المرور أو إضافة هذه البصمة:"
+        ),
+        "auth_google_cancelled" to LocalizedText(
+            badini = "پەنجەرەیا گووگڵی هاتە گرتن یان ڕێگری لێ هاتە کرن. دوبارە هەول بدە یان ب ئیمێل و پاسۆرد بچۆ ژۆر.",
+            sorani = "پەنجەرەی گووگڵ داخرا یان وەستێندرا. دووبارە هەوڵ بدە یان بە ئیمەیڵ و وشەی نهێنی بچۆ ژوورەوە.",
+            arabic = "تم إغلاق نافذة جوجل أو إيقافها. أعد المحاولة أو سجّل الدخول بالبريد الإلكتروني."
+        ),
+        "tap_to_copy_sha1" to LocalizedText(
+            badini = "کۆپیکرنا SHA-1",
+            sorani = "کۆپیکردنی SHA-1",
+            arabic = "نسخ SHA-1"
+        ),
+        "sha1_copied" to LocalizedText(
+            badini = "SHA-1 هاتە کۆپیکرن!",
+            sorani = "SHA-1 کۆپی کرا!",
+            arabic = "تم نسخ SHA-1!"
+        ),
+        "mic_init_failed" to LocalizedText(
+            badini = "مایکرۆفۆن دەستپێنەکر، دڵنیا ببە ئاپەکێ دی مایکێ ب کار نەئینیت.",
+            sorani = "مایکرۆفۆن نەکرایەوە، دڵنیابە هیچ بەرنامەیەکی تر بەکاری ناهێنێت.",
+            arabic = "تعذر تشغيل الميكروفون، تأكد من عدم استخدامه في تطبيق آخر."
         )
     )
 

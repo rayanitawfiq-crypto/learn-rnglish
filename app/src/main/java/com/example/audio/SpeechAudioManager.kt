@@ -2,6 +2,7 @@ package com.example.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -29,10 +30,27 @@ private const val SAMPLE_RATE = 16000
 private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
 private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
 
+private enum class SpeechMode {
+    STANDARD,
+    WOMAN_TUTOR,
+    PHONICS
+}
+
+private data class PendingSpeech(
+    val text: String,
+    val slow: Boolean,
+    val mode: SpeechMode
+)
+
 class SpeechAudioManager(context: Context) {
 
     private var tts: TextToSpeech? = null
+    @Volatile
     private var ttsReady = false
+    @Volatile
+    private var isReleased = false
+    @Volatile
+    private var pendingSpeech: PendingSpeech? = null
 
     private var audioRecord: AudioRecord? = null
     private var recordingJob: Job? = null
@@ -49,8 +67,17 @@ class SpeechAudioManager(context: Context) {
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
+            if (isReleased) return@TextToSpeech
             if (status == TextToSpeech.SUCCESS) {
                 val engine = tts ?: return@TextToSpeech
+                runCatching {
+                    engine.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                }
                 val langResult = engine.setLanguage(Locale.US)
                 ttsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
                     langResult != TextToSpeech.LANG_NOT_SUPPORTED
@@ -78,6 +105,14 @@ class SpeechAudioManager(context: Context) {
                         _isSpeaking.value = false
                     }
                 })
+                pendingSpeech?.let { queued ->
+                    pendingSpeech = null
+                    when (queued.mode) {
+                        SpeechMode.STANDARD -> speak(queued.text, queued.slow)
+                        SpeechMode.WOMAN_TUTOR -> speakAsWomanTutor(queued.text, queued.slow)
+                        SpeechMode.PHONICS -> speakPhonicsWord(queued.text)
+                    }
+                }
             } else {
                 Log.w(TAG, "TextToSpeech init failed with status=$status")
             }
@@ -146,7 +181,11 @@ class SpeechAudioManager(context: Context) {
      * In slow mode, words/clauses are spaced gently so beginners catch every sound.
      */
     fun speak(text: String, slow: Boolean = false) {
-        if (!ttsReady || text.isBlank()) return
+        if (isReleased || text.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeech = PendingSpeech(text, slow, SpeechMode.STANDARD)
+            return
+        }
         val engine = tts ?: return
         selectClearestEnglishVoice(engine)
         engine.setPitch(1.00f)
@@ -170,7 +209,11 @@ class SpeechAudioManager(context: Context) {
      * Speaks like a natural, warm, lifelike female English teacher for Aria.
      */
     fun speakAsWomanTutor(text: String, slow: Boolean = false) {
-        if (!ttsReady || text.isBlank()) return
+        if (isReleased || text.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeech = PendingSpeech(text, slow, SpeechMode.WOMAN_TUTOR)
+            return
+        }
         val engine = tts ?: return
         selectNaturalFemaleEnglishVoice(engine)
         // Natural studio vocal pitch (avoids synthetic high-pitch artifacts)
@@ -184,6 +227,7 @@ class SpeechAudioManager(context: Context) {
     }
 
     fun stopSpeaking() {
+        pendingSpeech = null
         _isSpeaking.value = false
         tts?.stop()
     }
@@ -192,7 +236,11 @@ class SpeechAudioManager(context: Context) {
      * Speaks a phonics example word cleanly and slightly slowly for sound recognition.
      */
     fun speakPhonicsWord(exampleWord: String) {
-        if (!ttsReady || exampleWord.isBlank()) return
+        if (isReleased || exampleWord.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeech = PendingSpeech(exampleWord, true, SpeechMode.PHONICS)
+            return
+        }
         val engine = tts ?: return
         selectClearestEnglishVoice(engine)
         engine.setPitch(1.04f)

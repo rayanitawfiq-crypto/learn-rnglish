@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.audio.rememberHapticsManager
 import com.example.data.Translations
 import com.example.model.Friendship
 import com.example.model.LeaderboardEntry
@@ -204,6 +205,7 @@ fun PublicUserProfileSheet(
     onOpenChat: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = rememberHapticsManager()
     val isSelf = user.userId == currentUserId
 
     ModalBottomSheet(
@@ -355,7 +357,10 @@ fun PublicUserProfileSheet(
                     friendship == null -> {
                         TactileButton(
                             text = Translations.uiText("add_friend_btn", language),
-                            onClick = onAddFriend,
+                            onClick = {
+                                haptics.success()
+                                onAddFriend()
+                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.PersonAdd,
@@ -411,7 +416,10 @@ fun PublicUserProfileSheet(
                         ) {
                             TactileButton(
                                 text = Translations.uiText("accept_friend_btn", language),
-                                onClick = { onAcceptFriend(friendship.pairId) },
+                                onClick = {
+                                    haptics.success()
+                                    onAcceptFriend(friendship.pairId)
+                                },
                                 containerColor = SuccessGreen,
                                 shadowColor = SuccessGreenShadow,
                                 leadingIcon = {

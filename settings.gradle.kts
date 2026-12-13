@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FluentPath"
+rootProject.name = "Zimanek"
 
 include(":app")

@@ -234,6 +234,18 @@ fun LeaderboardScreen(
                         onSelectEntry = { entry ->
                             haptics.tap()
                             selectedProfileUser = entry
+                        },
+                        onQuickAddFriend = { uid ->
+                            haptics.success()
+                            onSendFriendRequest(uid)
+                        },
+                        onQuickAcceptFriend = { pairId ->
+                            haptics.success()
+                            onAcceptFriendRequest(pairId)
+                        },
+                        onOpenChat = { peerUid ->
+                            haptics.tap()
+                            onOpenChat(peerUid)
                         }
                     )
                 }
@@ -288,7 +300,10 @@ private fun LeaderboardListTab(
     language: NativeLanguage,
     leaderboardState: UiState<List<LeaderboardEntry>>,
     friendshipsByPairId: Map<String, Friendship>,
-    onSelectEntry: (LeaderboardEntry) -> Unit
+    onSelectEntry: (LeaderboardEntry) -> Unit,
+    onQuickAddFriend: (String) -> Unit,
+    onQuickAcceptFriend: (String) -> Unit,
+    onOpenChat: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -483,14 +498,6 @@ private fun LeaderboardListTab(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        if (!isCurrentUser && friendship == null) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PersonAdd,
-                                                contentDescription = Translations.uiText("tap_to_view_profile", language),
-                                                tint = BluePrimary.copy(alpha = 0.7f),
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
                                     }
                                 }
 
@@ -527,6 +534,81 @@ private fun LeaderboardListTab(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = GoldAccent
                                         )
+                                    }
+                                }
+
+                                if (!isCurrentUser) {
+                                    when {
+                                        friendship == null -> {
+                                            IconButton(
+                                                onClick = { onQuickAddFriend(entry.userId) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(CircleShape)
+                                                    .background(BluePrimary.copy(alpha = 0.14f))
+                                                    .testTag("quick_add_friend_${entry.userId}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PersonAdd,
+                                                    contentDescription = Translations.uiText("add_friend_btn", language),
+                                                    tint = BluePrimary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        friendship.isPending() && friendship.recipientId == currentUserId -> {
+                                            IconButton(
+                                                onClick = { onQuickAcceptFriend(friendship.pairId) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(CircleShape)
+                                                    .background(SuccessGreen)
+                                                    .testTag("quick_accept_friend_${entry.userId}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = Translations.uiText("accept_friend_btn", language),
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        friendship.isPending() -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(CircleShape)
+                                                    .background(GoldAccent.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Schedule,
+                                                    contentDescription = Translations.uiText("request_sent_btn", language),
+                                                    tint = GoldAccent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        friendship.isAccepted() -> {
+                                            IconButton(
+                                                onClick = { onOpenChat(entry.userId) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(CircleShape)
+                                                    .background(SuccessGreen.copy(alpha = 0.16f))
+                                                    .testTag("quick_chat_friend_${entry.userId}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                                    contentDescription = Translations.uiText("send_message_btn", language),
+                                                    tint = SuccessGreen,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

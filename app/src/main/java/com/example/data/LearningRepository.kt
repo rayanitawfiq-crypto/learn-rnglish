@@ -51,7 +51,7 @@ class LearningRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         val path = "users/$userId"
@@ -302,7 +302,11 @@ class LearningRepository(
             val userRef = db.collection("users").document(uid)
             path = userRef.path
             val snapshot = userRef.get().await()
-            val cleanName = displayName.trim().take(60).ifBlank { "Learner" }
+            val authName = auth.currentUser?.displayName?.trim().orEmpty()
+            val cleanName = (if (authName.isNotBlank()) authName else displayName)
+                .trim()
+                .take(60)
+                .ifBlank { "Learner" }
             val cleanEmail = (auth.currentUser?.email ?: userEmail).orEmpty().trim().take(160)
 
             if (snapshot.exists()) {
@@ -311,20 +315,25 @@ class LearningRepository(
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: UserProfile(userId = uid, email = cleanEmail, displayName = cleanName)
 
+                val updates = mutableMapOf<String, Any>()
                 if (cleanEmail.isNotBlank() && existing.email != cleanEmail && !existing.banned) {
-                    runCatching {
-                        userRef.update(
-                            mapOf(
-                                "email" to cleanEmail,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                    }
+                    updates["email"] = cleanEmail
                 }
-                if (!existing.banned) {
-                    syncLeaderboardEntry(uid, existing, online = true)
+                if (cleanName != "Learner" && existing.displayName == "Learner" && !existing.banned) {
+                    updates["displayName"] = cleanName
                 }
-                Result.success(existing.copy(email = existing.email.ifBlank { cleanEmail }))
+                if (updates.isNotEmpty()) {
+                    updates["updatedAt"] = FieldValue.serverTimestamp()
+                    runCatching { userRef.update(updates).await() }
+                }
+                val resolvedProfile = existing.copy(
+                    email = existing.email.ifBlank { cleanEmail },
+                    displayName = if (existing.displayName == "Learner") cleanName else existing.displayName
+                )
+                if (!resolvedProfile.banned) {
+                    syncLeaderboardEntry(uid, resolvedProfile, online = true)
+                }
+                Result.success(resolvedProfile)
             } else {
                 val newProfile = UserProfile(
                     userId = uid,

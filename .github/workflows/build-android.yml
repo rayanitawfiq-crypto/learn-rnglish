@@ -1,4 +1,4 @@
-name: Build FluentPath Android APK
+name: Build Zimanek Android APK
 
 on:
   push:
@@ -170,7 +170,7 @@ jobs:
       - name: Upload app-debug.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fluentpath-app-debug
+          name: zimanek-app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -179,7 +179,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: latest-debug
-          name: FluentPath Android Debug APK
+          name: Zimanek Android Debug APK
           body: |
             Latest Android `app-debug.apk` built automatically from `main`.
             Download `app-debug.apk` directly on your Android/Samsung device and install it.

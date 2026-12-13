@@ -371,7 +371,7 @@ private fun VipLockedGate(
                 OutlinedButton(
                     onClick = {
                         haptics.tap()
-                        val subject = Uri.encode("FluentPath Pro Upgrade Request")
+                        val subject = Uri.encode("Zimanek Pro Upgrade Request")
                         val body = Uri.encode("Account: ${userEmail.orEmpty()}\nNote: ${noteText.trim()}")
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("mailto:${VipAccessPolicy.ADMIN_EMAIL}?subject=$subject&body=$body")
@@ -459,6 +459,7 @@ private fun VipUnlockedTutorContent(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasMicPermission = granted
+        if (granted) haptics.success() else haptics.error()
     }
 
     val listState = rememberLazyListState()
@@ -1028,7 +1029,11 @@ private fun VipUnlockedTutorContent(
                                             }
                                         } else {
                                             audioManager.stopSpeaking()
-                                            audioManager.startRecording(scope)
+                                            val started = audioManager.startRecording(scope)
+                                            if (!started) {
+                                                haptics.error()
+                                                shortNotice = Translations.uiText("mic_init_failed", language)
+                                            }
                                         }
                                     },
                                     enabled = vipTutorState !is VipTutorUiState.Thinking,

@@ -116,6 +116,7 @@ fun SpeakingPracticeScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasMicPermission = granted
+        if (granted) haptics.success() else haptics.error()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -346,8 +347,13 @@ fun SpeakingPracticeScreen(
                                         onEvaluateSpeech(activePhrase, wavBytes)
                                     }
                                 } else {
+                                    audioManager.stopSpeaking()
                                     onResetSpeaking()
-                                    audioManager.startRecording(scope)
+                                    val started = audioManager.startRecording(scope)
+                                    if (!started) {
+                                        haptics.error()
+                                        shortNotice = Translations.uiText("mic_init_failed", language)
+                                    }
                                 }
                             },
                             testTag = "speaking_record_button"

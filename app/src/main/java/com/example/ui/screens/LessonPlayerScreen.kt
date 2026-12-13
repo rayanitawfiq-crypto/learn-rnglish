@@ -1223,6 +1223,7 @@ private fun SpeakingExerciseView(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasMicPermission = granted
+        if (granted) haptics.success() else haptics.error()
     }
 
     Surface(
@@ -1326,7 +1327,12 @@ private fun SpeakingExerciseView(
                         onEvaluateSpeech(exercise.englishTarget, wavBytes)
                     }
                 } else {
-                    audioManager.startRecording(scope)
+                    audioManager.stopSpeaking()
+                    val started = audioManager.startRecording(scope)
+                    if (!started) {
+                        haptics.error()
+                        shortNotice = Translations.uiText("mic_init_failed", language)
+                    }
                 }
             },
             testTag = "lesson_record_button"
