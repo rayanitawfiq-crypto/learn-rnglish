@@ -15,12 +15,12 @@ export const ADMIN_EMAIL = "rayanitawfiq@gmail.com";
 export const FIRESTORE_DATABASE_ID = "ai-studio-android-zimaneng-ba3ad46d-8626-433f-8dae-40d2b42359ee";
 
 export const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: "",
+  apiKey: "AIzaSyA6_SMtZ9-6n00mrafN74NhhERc05lVYgU",
   authDomain: "gen-lang-client-0948692290.firebaseapp.com",
   projectId: "gen-lang-client-0948692290",
   storageBucket: "gen-lang-client-0948692290.firebasestorage.app",
   messagingSenderId: "427594830801",
-  appId: ""
+  appId: "1:427594830801:web:c14a89435b0ad44f2686f0"
 };
 
 const STORAGE_KEY = "fluentpath_web_firebase_config_v1";
