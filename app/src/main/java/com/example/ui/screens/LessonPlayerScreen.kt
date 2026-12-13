@@ -139,7 +139,19 @@ fun LessonPlayerScreen(
 
     LaunchedEffect(currentIndex) {
         onResetSpeaking()
-        if (exercise is ListeningExercise || exercise is SpeakingExercise || exercise is PictureChoiceExercise) {
+        if (
+            exercise is ListeningExercise ||
+            exercise is SpeakingExercise ||
+            exercise is PictureChoiceExercise ||
+            (exercise is MeaningExercise && exercise.askEnglishToNative)
+        ) {
+            audioManager.speak(exercise.englishTarget, slow = false)
+        }
+    }
+
+    LaunchedEffect(checked, currentIndex) {
+        if (checked && (exercise is SpellingExercise || exercise is SentenceBuildingExercise)) {
+            kotlinx.coroutines.delay(340L)
             audioManager.speak(exercise.englishTarget, slow = false)
         }
     }

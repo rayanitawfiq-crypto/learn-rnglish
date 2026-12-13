@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,15 @@ fun PlacementTestScreen(
     var selectedOptionId by remember { mutableStateOf<String?>(null) }
     var correctCount by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentIndex, finished) {
+        if (!finished) {
+            val currentPrompt = questions.getOrNull(currentIndex)?.englishPrompt.orEmpty()
+            if (currentPrompt.isNotBlank() && !currentPrompt.contains("___")) {
+                audioManager.speak(currentPrompt, slow = false)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -293,6 +303,9 @@ fun PlacementTestScreen(
                                 .clip(RoundedCornerShape(18.dp))
                                 .clickable {
                                     haptics.choicePick()
+                                    if (!option.englishText.isNullOrBlank()) {
+                                        audioManager.speak(option.englishText, slow = false)
+                                    }
                                     selectedOptionId = option.id
                                 }
                                 .testTag("placement_option_${option.id}")

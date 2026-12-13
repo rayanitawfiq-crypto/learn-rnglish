@@ -10,7 +10,9 @@ export const FIRESTORE_DATABASE_ID = "ai-studio-android-zimaneng-ba3ad46d-8626-4
 
 const RUNTIME_SEALED = {
   k: "",
-  a: ""
+  a: "",
+  g: "",
+  r: ""
 };
 
 function revealSealed(b64) {
@@ -28,7 +30,9 @@ export const DEFAULT_FIREBASE_CONFIG = {
   projectId: "gen-lang-client-0948692290",
   storageBucket: "gen-lang-client-0948692290.firebasestorage.app",
   messagingSenderId: "427594830801",
-  appId: revealSealed(RUNTIME_SEALED.a)
+  appId: revealSealed(RUNTIME_SEALED.a),
+  geminiApiKey: revealSealed(RUNTIME_SEALED.g),
+  recaptchaSiteKey: revealSealed(RUNTIME_SEALED.r)
 };
 
 const STORAGE_KEY = "fluentpath_web_firebase_config_v2";

@@ -60,6 +60,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
 let fbApp = null;
+let fbAppCheck = null;
 let fbAuth = null;
 let fbDb = null;
 let fbAiModule = null;
@@ -99,44 +100,109 @@ function yesterdayKey() {
 }
 
 // --- Haptics & Sound FX ---
-function hapticTap(heavy = false) {
+function vibratePattern(pattern) {
   if (!state.hapticsEnabled) return;
-  if (navigator.vibrate) {
-    navigator.vibrate(heavy ? 18 : 10);
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // ignore unsupported browsers
   }
 }
 
+function hapticTap(heavy = false) {
+  vibratePattern(heavy ? 22 : 12);
+}
+
+function hapticSuccess() {
+  vibratePattern([25, 35, 50]);
+}
+
+function hapticError() {
+  vibratePattern([75, 45, 95, 45, 75]);
+}
+
+function hapticCelebrate() {
+  vibratePattern([35, 40, 45, 40, 85]);
+}
+
 let audioCtx = null;
-function playTone(freq = 540, durationMs = 70, type = "sine") {
-  if (!state.soundFxEnabled) return;
+function ensureAudioCtx() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
+    if (!Ctx) return null;
     if (!audioCtx) audioCtx = new Ctx();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playTone(freq = 540, durationMs = 70, type = "sine", delaySec = 0, peakGain = 0.08) {
+  if (!state.soundFxEnabled) return;
+  try {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const startAt = ctx.currentTime + Math.max(0, delaySec);
+    const durSec = Math.max(0.03, durationMs / 1000);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationMs / 1000);
+    osc.frequency.setValueAtTime(freq, startAt);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.linearRampToValueAtTime(peakGain, startAt + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0005, startAt + durSec);
     osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + durationMs / 1000);
+    gain.connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + durSec + 0.01);
   } catch {
     // ignore WebAudio autoplay restrictions
   }
 }
 
+function playSuccessChime() {
+  if (!state.soundFxEnabled) return;
+  // Joyful surprise rising major arpeggio + sparkle overtone
+  playTone(523.25, 95, "triangle", 0.00, 0.11);
+  playTone(659.25, 95, "triangle", 0.06, 0.12);
+  playTone(783.99, 110, "triangle", 0.12, 0.12);
+  playTone(1046.50, 210, "sine", 0.18, 0.14);
+  playTone(1318.51, 180, "sine", 0.22, 0.07);
+}
+
+function playLessonCompleteFanfare() {
+  if (!state.soundFxEnabled) return;
+  playTone(523.25, 110, "triangle", 0.00, 0.12);
+  playTone(659.25, 110, "triangle", 0.08, 0.12);
+  playTone(783.99, 120, "triangle", 0.16, 0.13);
+  playTone(1046.50, 140, "triangle", 0.24, 0.14);
+  playTone(1318.51, 280, "sine", 0.34, 0.15);
+}
+
+function playErrorBuzz() {
+  if (!state.soundFxEnabled) return;
+  // Unpleasant descending wrong-answer buzzer (dissonant low sawtooth/square)
+  playTone(215, 130, "sawtooth", 0.00, 0.09);
+  playTone(202, 130, "square", 0.00, 0.04);
+  playTone(148, 220, "sawtooth", 0.11, 0.10);
+  playTone(136, 220, "square", 0.11, 0.04);
+}
+
 function speakEnglish(text, slow = false, womanVoice = false) {
-  if (!("speechSynthesis" in window)) return;
+  const clean = String(text || "").trim();
+  if (!clean || !("speechSynthesis" in window)) return;
   try {
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = "en-US";
     utter.rate = slow ? 0.65 : womanVoice ? 0.96 : 0.92;
     utter.pitch = womanVoice ? 1.12 : 1.0;
-    const voices = window.speechSynthesis.getVoices();
+    const voices = window.speechSynthesis.getVoices() || [];
     const preferred = voices.find((v) =>
       v.lang.startsWith("en") &&
       (womanVoice ? /Samantha|Karen|Victoria|Aria|Jenny|Zira|Female/i.test(v.name) : true)
@@ -145,6 +211,29 @@ function speakEnglish(text, slow = false, womanVoice = false) {
     window.speechSynthesis.speak(utter);
   } catch {
     // ignore TTS errors
+  }
+}
+
+function getExerciseAutoSpeech(ex) {
+  if (!ex) return "";
+  if (ex.type === "PICTURE_CHOICE" || ex.type === "LISTENING" || ex.type === "SPEAKING") {
+    return ex.englishTarget || "";
+  }
+  if (ex.type === "MEANING" && ex.askEnglishToNative) {
+    return ex.englishTarget || "";
+  }
+  return "";
+}
+
+function autoSpeakExercise(ex) {
+  const txt = getExerciseAutoSpeech(ex);
+  if (txt) speakEnglish(txt, false, false);
+}
+
+function autoSpeakPlacement(q) {
+  if (!q) return;
+  if (q.englishPrompt && !String(q.englishPrompt).includes("___")) {
+    speakEnglish(q.englishPrompt, false, false);
   }
 }
 
@@ -177,7 +266,7 @@ class WebAudioRecorder {
     this.mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) this.chunks.push(e.data);
     };
-    this.mediaRecorder.start();
+    this.mediaRecorder.start(250);
   }
 
   stopAndGetBase64() {
@@ -192,7 +281,7 @@ class WebAudioRecorder {
         try {
           this.stream?.getTracks().forEach((t) => t.stop());
           const blob = new Blob(this.chunks, { type: mime });
-          if (blob.size < 800) {
+          if (blob.size < 600) {
             resolve(null);
             return;
           }
@@ -203,7 +292,7 @@ class WebAudioRecorder {
           for (let i = 0; i < bytes.length; i += chunk) {
             binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
           }
-          resolve({ base64: btoa(binary), mimeType: mime.split(";")[0] });
+          resolve({ base64: btoa(binary), mimeType: (mime.split(";")[0] || "audio/mp4").trim() });
         } catch {
           resolve(null);
         } finally {
@@ -211,21 +300,122 @@ class WebAudioRecorder {
           this.stream = null;
         }
       };
-      recorder.stop();
+      try {
+        recorder.stop();
+      } catch {
+        this.stream?.getTracks().forEach((t) => t.stop());
+        this.mediaRecorder = null;
+        this.stream = null;
+        resolve(null);
+      }
     });
   }
 }
 
 const micRecorder = new WebAudioRecorder();
 
-// --- Firebase AI Logic (Web) ---
-async function getGeminiModel() {
+// --- Gemini API + Firebase AI Logic (Web) ---
+async function callGeminiRest(apiKey, parts, jsonMode = true) {
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastErr = null;
+  for (const modelId of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
+    const body = {
+      contents: [{ role: "user", parts }],
+      generationConfig: jsonMode
+        ? { responseMimeType: "application/json", temperature: 0.3 }
+        : { temperature: 0.3 }
+    };
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
+      body: JSON.stringify(body)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const text = (data?.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || "")
+        .join("")
+        .trim();
+      if (!text) throw new Error("Gemini returned an empty response.");
+      return text;
+    }
+    const msg = data?.error?.message || `Gemini API error (${resp.status})`;
+    const err = new Error(msg);
+    err.status = resp.status;
+    lastErr = err;
+    if (![404, 429, 503].includes(resp.status)) {
+      throw err;
+    }
+  }
+  throw lastErr || new Error("Gemini API unavailable.");
+}
+
+async function callGeminiFirebaseAi(parts) {
   if (!fbApp) throw new Error("Firebase is not initialized.");
   if (!fbAiModule) {
     fbAiModule = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-ai.js`);
   }
   const ai = fbAiModule.getAI(fbApp, { backend: new fbAiModule.GoogleAIBackend() });
-  return fbAiModule.getGenerativeModel(ai, { model: "gemini-2.5-flash" });
+  const model = fbAiModule.getGenerativeModel(ai, { model: "gemini-2.5-flash" });
+  const res = await model.generateContent(parts);
+  return res.response.text();
+}
+
+function localizedAiConfigError(lang, rawErr) {
+  const msg = String(rawErr?.message || "");
+  if (/app check|401|403|api key|permission|blocked/i.test(msg)) {
+    if (lang === "arabic") {
+      return "خدمة الذكاء الاصطناعي على الويب تحتاج إلى مفتاح GEMINI_API_KEY في إعدادات GitHub Secrets.";
+    }
+    if (lang === "sorani") {
+      return "ژیریی دەستکرد لەسەر وێب پێویستی بە زیادکردنی GEMINI_API_KEY هەیە لە GitHub Secrets.";
+    }
+    return "ژیریا دەستکرد ل سەر وێبی پێدڤی ب زێدەکرنا GEMINI_API_KEY هەیە د GitHub Secrets دا.";
+  }
+  return msg || "Gemini AI unavailable.";
+}
+
+async function callGeminiContent(parts, { jsonMode = true, lang = "badini" } = {}) {
+  const cfg = state.firebaseConfig || {};
+  if (cfg.geminiApiKey) {
+    try {
+      return await callGeminiRest(cfg.geminiApiKey, parts, jsonMode);
+    } catch (err) {
+      throw new Error(localizedAiConfigError(lang, err));
+    }
+  }
+  if (cfg.recaptchaSiteKey && fbAppCheck) {
+    try {
+      return await callGeminiFirebaseAi(parts);
+    } catch (err) {
+      if (cfg.apiKey) {
+        try {
+          return await callGeminiRest(cfg.apiKey, parts, jsonMode);
+        } catch (err2) {
+          throw new Error(localizedAiConfigError(lang, err2));
+        }
+      }
+      throw new Error(localizedAiConfigError(lang, err));
+    }
+  }
+  // No dedicated GEMINI_API_KEY or Web reCAPTCHA key injected yet:
+  // Try Gemini Developer API with the project's Web API key first, then Firebase AI SDK.
+  if (cfg.apiKey) {
+    try {
+      return await callGeminiRest(cfg.apiKey, parts, jsonMode);
+    } catch {
+      // fall through to Firebase AI Logic attempt
+    }
+  }
+  try {
+    return await callGeminiFirebaseAi(parts);
+  } catch (err) {
+    throw new Error(localizedAiConfigError(lang, err));
+  }
 }
 
 function parseJsonSafe(raw) {
@@ -253,17 +443,21 @@ Respond strictly in valid JSON with keys:
   "phoneticTip": "<short English IPA or tip>",
   "advice": "<helpful encouraging coaching in ${langName}>"
 }`;
-  const model = await getGeminiModel();
-  const res = await model.generateContent([
-    { text: prompt },
-    { inlineData: { data: audioData.base64, mimeType: audioData.mimeType } }
-  ]);
-  const parsed = parseJsonSafe(res.response.text());
+  const raw = await callGeminiContent(
+    [
+      { text: prompt },
+      { inlineData: { data: audioData.base64, mimeType: audioData.mimeType } }
+    ],
+    { jsonMode: true, lang }
+  );
+  const parsed = parseJsonSafe(raw);
   return {
-    score: Math.max(0, Math.min(100, Number(parsed.score || 0))),
-    mispronouncedSounds: Array.isArray(parsed.mispronouncedSounds) ? parsed.mispronouncedSounds : [],
+    score: Math.round(Math.max(0, Math.min(100, Number(parsed.score || 0)))),
+    mispronouncedSounds: Array.isArray(parsed.mispronouncedSounds)
+      ? parsed.mispronouncedSounds.slice(0, 12).map((s) => String(s))
+      : [],
     phoneticTip: String(parsed.phoneticTip || ""),
-    advice: String(parsed.advice || "")
+    advice: String(parsed.advice || "").trim() || uiText("no_mispronounced", lang)
   };
 }
 
@@ -294,9 +488,8 @@ Respond strictly in JSON:
   if (audioData) {
     parts.push({ inlineData: { data: audioData.base64, mimeType: audioData.mimeType } });
   }
-  const model = await getGeminiModel();
-  const res = await model.generateContent(parts);
-  return parseJsonSafe(res.response.text());
+  const raw = await callGeminiContent(parts, { jsonMode: true, lang });
+  return parseJsonSafe(raw);
 }
 
 async function translateMessageWithAi(text, targetLang, uiLang) {
@@ -305,11 +498,11 @@ async function translateMessageWithAi(text, targetLang, uiLang) {
     : targetLang === "arabic" ? "Arabic"
       : targetLang === "turkish" ? "Turkish"
         : "English";
-  const model = await getGeminiModel();
-  const res = await model.generateContent(
-    `Translate the following chat message accurately into ${targetDesc}. Return ONLY the translated text:\n\n${text}`
+  const raw = await callGeminiContent(
+    [{ text: `Translate the following chat message accurately into ${targetDesc}. Return ONLY the translated text:\n\n${text}` }],
+    { jsonMode: false, lang: uiLang }
   );
-  return res.response.text().trim();
+  return String(raw || "").trim();
 }
 
 // --- Application State ---
@@ -344,6 +537,8 @@ const state = {
   guidebookOpen: false,
   chestOpen: false,
   selectedPeerUid: null,
+  socialError: "",
+  socialNotice: "",
   activeChatPeerUid: null,
   chatMessages: [],
   msgTranslations: {},
@@ -423,6 +618,17 @@ async function initFirebaseIfConfigured() {
     }
     fbApp = initializeApp(cfg);
     fbConfigSig = sig;
+    fbAppCheck = null;
+    if (cfg.recaptchaSiteKey) {
+      import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-check.js`)
+        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+          fbAppCheck = initializeAppCheck(fbApp, {
+            provider: new ReCaptchaV3Provider(cfg.recaptchaSiteKey),
+            isTokenAutoRefreshEnabled: true
+          });
+        })
+        .catch(() => {});
+    }
     try {
       fbAuth = initializeAuth(fbApp, {
         persistence: [indexedDBLocalPersistence, browserLocalPersistence],
@@ -901,8 +1107,15 @@ async function adminResolveRequest(reqId, targetUid, approve) {
 // --- Friends & Chat Actions ---
 async function sendFriendRequest(targetUid) {
   const uid = state.authUser?.uid;
-  if (!uid || !fbDb || uid === targetUid) return;
+  if (!uid || !fbDb || !targetUid || uid === targetUid) return;
   const pid = pairId(uid, targetUid);
+  const existing = state.friendships.find((x) => x.pairId === pid);
+  if (existing) {
+    if (existing.status === "pending" && existing.recipientId === uid) {
+      await acceptFriendRequest(pid);
+    }
+    return;
+  }
   await setDoc(doc(fbDb, "friendships", pid), {
     pairId: pid,
     memberUids: [uid, targetUid].sort(),
@@ -1549,8 +1762,10 @@ function renderLeaderboardTab() {
   const uid = state.authUser?.uid || "";
   const unreadTotal = state.chatRooms.reduce((acc, r) => acc + (r.unreadForUid === uid ? Number(r.unreadCount || 0) : 0), 0);
   const incoming = state.friendships.filter((f) => f.status === "pending" && f.recipientId === uid);
+  const outgoing = state.friendships.filter((f) => f.status === "pending" && f.requesterId === uid);
   const accepted = state.friendships.filter((f) => f.status === "accepted");
   const byUid = Object.fromEntries(state.leaderboard.map((e) => [e.userId, e]));
+  const fByPid = Object.fromEntries(state.friendships.map((f) => [f.pairId, f]));
 
   return `
     <div style="display:flex;flex-direction:column;gap:14px;">
@@ -1560,23 +1775,46 @@ function renderLeaderboardTab() {
         <button class="subtab-btn ${state.socialSubTab === "chats" ? "active" : ""}" data-action="social-subtab" data-sub="chats">${esc(uiText("tab_chats", L))} ${unreadTotal ? `(${unreadTotal})` : ""}</button>
       </div>
 
+      ${state.socialError ? `<div class="badge banned" style="padding:10px;border-radius:12px;">${esc(state.socialError)}</div>` : ""}
+      ${state.socialNotice ? `<div class="badge green" style="padding:10px;border-radius:12px;">✓ ${esc(state.socialNotice)}</div>` : ""}
+
       ${state.socialSubTab === "leaderboard" ? `
         <div class="card">
           <h2 style="margin:0 0 4px;">${esc(uiText("leaderboard_title", L))}</h2>
           <p style="margin:0;color:var(--text-muted);">${esc(uiText("leaderboard_subtitle", L))}</p>
         </div>
         ${state.leaderboard.length === 0 ? `<div class="card">${esc(uiText("leaderboard_empty", L))}</div>` :
-          state.leaderboard.map((e, i) => `
-            <div class="card" data-action="open-peer" data-uid="${esc(e.userId)}" style="cursor:pointer;display:flex;align-items:center;gap:12px;${e.userId === uid ? "border-color:var(--blue-primary);" : ""}">
-              <strong class="ltr" style="width:28px;text-align:center;">#${i + 1}</strong>
-              ${renderAvatarHtml(e, 46)}
-              <div style="flex:1;">
-                <div style="font-weight:800;">${esc(e.displayName)} ${e.plan === "pro" ? '<span class="badge pro ltr">PRO</span>' : ""}</div>
-                <div style="font-size:0.82rem;color:var(--text-muted);">${esc(e.currentLevel || "A1")} • ${e.online ? esc(uiText("status_online", L)) : esc(uiText("status_offline", L))}</div>
+          state.leaderboard.map((e, i) => {
+            const isSelf = e.userId === uid;
+            const pid = pairId(uid, e.userId);
+            const f = fByPid[pid];
+            let quickBtn = "";
+            if (!isSelf && uid) {
+              if (!f) {
+                quickBtn = `<button class="pill" data-action="send-friend" data-uid="${esc(e.userId)}" style="background:var(--blue-primary);color:#fff;border:none;">+ ${esc(uiText("add_friend_btn", L))}</button>`;
+              } else if (f.status === "pending" && f.requesterId === uid) {
+                quickBtn = `<span class="badge basic">${esc(uiText("request_sent_btn", L))}</span>`;
+              } else if (f.status === "pending" && f.recipientId === uid) {
+                quickBtn = `<button class="pill" data-action="accept-friend" data-pid="${esc(pid)}" style="background:var(--green);color:#fff;border:none;">✓ ${esc(uiText("accept_friend_btn", L))}</button>`;
+              } else if (f.status === "accepted") {
+                quickBtn = `<button class="pill" data-action="open-chat" data-uid="${esc(e.userId)}" style="background:var(--blue-container);color:var(--blue-primary);border-color:var(--blue-primary);">💬</button>`;
+              }
+            }
+            return `
+              <div class="card" data-action="open-peer" data-uid="${esc(e.userId)}" style="cursor:pointer;display:flex;align-items:center;gap:10px;${isSelf ? "border-color:var(--blue-primary);" : ""}">
+                <strong class="ltr" style="width:26px;text-align:center;">#${i + 1}</strong>
+                ${renderAvatarHtml(e, 44)}
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.displayName)} ${e.plan === "pro" ? '<span class="badge pro ltr">PRO</span>' : ""}</div>
+                  <div style="font-size:0.8rem;color:var(--text-muted);">${esc(e.currentLevel || "A1")} • ${e.online ? esc(uiText("status_online", L)) : esc(uiText("status_offline", L))}</div>
+                </div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                  <strong class="ltr" style="color:var(--blue-primary);">${Number(e.xp || 0)} XP</strong>
+                  ${quickBtn}
+                </div>
               </div>
-              <strong class="ltr" style="color:var(--blue-primary);">${Number(e.xp || 0)} XP</strong>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
       ` : ""}
 
       ${state.socialSubTab === "friends" ? `
@@ -1594,13 +1832,29 @@ function renderLeaderboardTab() {
             `;
           }).join("")}
         ` : ""}
+        ${outgoing.length ? `
+          <h3 style="margin:4px 0;">${esc(uiText("request_sent_btn", L))}</h3>
+          ${outgoing.map((f) => {
+            const peer = byUid[f.recipientId] || { userId: f.recipientId, displayName: "Learner" };
+            return `
+              <div class="card" style="display:flex;align-items:center;gap:10px;">
+                ${renderAvatarHtml(peer, 44)}
+                <div style="flex:1;">
+                  <strong>${esc(peer.displayName)}</strong>
+                  <div style="font-size:0.8rem;color:var(--text-muted);">${esc(uiText("request_sent_btn", L))}</div>
+                </div>
+                <button class="pill" data-action="remove-friend" data-pid="${esc(f.pairId)}">${esc(uiText("cancel_request_btn", L))}</button>
+              </div>
+            `;
+          }).join("")}
+        ` : ""}
         <h3 style="margin:4px 0;">${esc(uiText("accepted_friends_section", L))}</h3>
         ${accepted.length === 0 ? `<div class="card">${esc(uiText("no_friends_yet", L))}</div>` :
           accepted.map((f) => {
             const peerUid = f.requesterId === uid ? f.recipientId : f.requesterId;
             const peer = byUid[peerUid] || { userId: peerUid, displayName: "Learner" };
             return `
-              <div class="card" style="display:flex;align-items:center;gap:10px;">
+              <div class="card" data-action="open-peer" data-uid="${esc(peerUid)}" style="cursor:pointer;display:flex;align-items:center;gap:10px;">
                 ${renderAvatarHtml(peer, 46)}
                 <div style="flex:1;">
                   <strong>${esc(peer.displayName)}</strong>
@@ -2086,11 +2340,15 @@ function renderPeerProfileModal() {
   const f = state.friendships.find((x) => x.pairId === pid);
 
   return `
-    <div class="modal-backdrop" data-action="close-modals">
-      <div class="modal-sheet" onclick="event.stopPropagation()" style="text-align:center;">
+    <div class="modal-backdrop" data-backdrop-close="1">
+      <div class="modal-sheet" style="text-align:center;">
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="icon-btn" data-action="close-modals" aria-label="Close">✕</button>
+        </div>
         <div style="margin:0 auto;">${renderAvatarHtml(peer, 82)}</div>
         <h2 style="margin:0;">${esc(peer.displayName)}</h2>
         <div class="ltr" style="color:var(--blue-primary);font-weight:800;">${esc(peer.currentLevel || "A1")} • ${Number(peer.xp || 0)} XP • 🔥 ${Number(peer.streakDays || 0)}</div>
+        ${state.socialError ? `<div class="badge banned" style="padding:8px;border-radius:10px;justify-content:center;">${esc(state.socialError)}</div>` : ""}
         ${peerUid !== uid ? `
           ${!f ? `<button class="tactile-btn" data-action="send-friend" data-uid="${esc(peerUid)}">${esc(uiText("add_friend_btn", L))}</button>` : ""}
           ${f?.status === "pending" && f.requesterId === uid ? `<button class="tactile-btn outline" data-action="remove-friend" data-pid="${esc(pid)}">${esc(uiText("cancel_request_btn", L))}</button>` : ""}
@@ -2111,9 +2369,12 @@ function renderPeerProfileModal() {
 function renderGuidebookModal() {
   const L = state.language;
   return `
-    <div class="modal-backdrop" data-action="close-modals">
-      <div class="modal-sheet" onclick="event.stopPropagation()">
-        <h2 style="margin:0;">${esc(uiText("guidebook_title", L))}</h2>
+    <div class="modal-backdrop" data-backdrop-close="1">
+      <div class="modal-sheet">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <h2 style="margin:0;">${esc(uiText("guidebook_title", L))}</h2>
+          <button class="icon-btn" data-action="close-modals" aria-label="Close">✕</button>
+        </div>
         <p style="margin:0;color:var(--text-muted);">${esc(uiText("guidebook_desc", L))}</p>
         ${GUIDEBOOK_PHRASES.map((g) => `
           <button class="choice-card" data-action="speak-tts" data-text="${esc(g.eng)}" style="flex-direction:row;justify-content:space-between;">
@@ -2132,8 +2393,8 @@ function renderGuidebookModal() {
 function renderChestModal() {
   const L = state.language;
   return `
-    <div class="modal-backdrop" data-action="close-modals">
-      <div class="modal-sheet" onclick="event.stopPropagation()" style="text-align:center;">
+    <div class="modal-backdrop" data-backdrop-close="1">
+      <div class="modal-sheet" style="text-align:center;">
         <div style="font-size:3.5rem;">🎁</div>
         <h2 style="margin:0;">${esc(uiText("chest_title", L))}</h2>
         <p style="margin:0;color:var(--text-muted);">${esc(uiText("chest_desc", L))}</p>
@@ -2192,9 +2453,18 @@ document.addEventListener("keydown", async (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  if (e.target?.dataset?.backdropClose === "1") {
+    state.showFirebaseModal = false;
+    state.guidebookOpen = false;
+    state.chestOpen = false;
+    state.selectedPeerUid = null;
+    render();
+    return;
+  }
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const act = el.dataset.action;
+  ensureAudioCtx();
 
   if (act === "set-lang") {
     hapticTap();
@@ -2248,6 +2518,8 @@ document.addEventListener("click", async (e) => {
   } else if (act === "switch-tab") {
     hapticTap();
     state.tab = el.dataset.tab;
+    state.socialError = "";
+    state.socialNotice = "";
     render();
   } else if (act === "toggle-theme") {
     hapticTap();
@@ -2263,7 +2535,7 @@ document.addEventListener("click", async (e) => {
     render();
   } else if (act === "open-chest") {
     hapticTap(true);
-    playTone(720, 110);
+    playSuccessChime();
     state.chestOpen = true;
     render();
   } else if (act === "open-streak") {
@@ -2277,6 +2549,7 @@ document.addEventListener("click", async (e) => {
     state.selectedPeerUid = null;
     render();
   } else if (act === "close-overlay") {
+    if ("speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch {} }
     if (chatMsgUnsub) { chatMsgUnsub(); chatMsgUnsub = null; }
     state.overlay = null;
     state.activeChatPeerUid = null;
@@ -2299,10 +2572,15 @@ document.addEventListener("click", async (e) => {
     state.placementSelected = null;
     state.placementCorrectCount = 0;
     state.placementDoneLevel = null;
+    autoSpeakPlacement(PLACEMENT_QUESTIONS[0]);
     render();
   } else if (act === "pick-placement") {
     hapticTap();
+    playTone(740, 35, "sine", 0, 0.05);
     state.placementSelected = el.dataset.opt;
+    const q = PLACEMENT_QUESTIONS[state.placementIdx];
+    const picked = q?.options?.find((o) => o.id === el.dataset.opt);
+    if (picked?.englishText) speakEnglish(picked.englishText);
     render();
   } else if (act === "next-placement") {
     hapticTap(true);
@@ -2311,9 +2589,12 @@ document.addEventListener("click", async (e) => {
     if (state.placementIdx + 1 < PLACEMENT_QUESTIONS.length) {
       state.placementIdx += 1;
       state.placementSelected = null;
+      autoSpeakPlacement(PLACEMENT_QUESTIONS[state.placementIdx]);
     } else {
       const lvl = evaluatePlacementLevel(state.placementCorrectCount);
       state.placementDoneLevel = lvl;
+      playLessonCompleteFanfare();
+      hapticCelebrate();
       await savePlacementResult(lvl, 20);
     }
     render();
@@ -2334,20 +2615,30 @@ document.addEventListener("click", async (e) => {
     state.lessonCompletedStats = null;
     state.speakingResult = null;
     state.speakingError = "";
+    const lesson = findLesson(state.activeLessonId);
+    autoSpeakExercise(lesson?.exercises?.[0]);
     render();
   } else if (act === "lesson-pick") {
     if (state.lessonChecked) return;
     hapticTap();
+    playTone(740, 35, "sine", 0, 0.05);
     state.lessonChoice = el.dataset.val;
+    const lesson = findLesson(state.activeLessonId);
+    const ex = lesson?.exercises?.[state.lessonIdx];
+    if (ex?.type === "MEANING" && !ex.askEnglishToNative) {
+      speakEnglish(el.dataset.val);
+    }
     render();
   } else if (act === "lesson-add-tile") {
     if (state.lessonChecked) return;
     hapticTap();
+    playTone(700, 30, "sine", 0, 0.045);
     const idx = Number(el.dataset.idx);
     if (!state.lessonTiles.includes(idx)) state.lessonTiles.push(idx);
     render();
   } else if (act === "lesson-clear-tiles") {
     if (state.lessonChecked) return;
+    hapticTap();
     state.lessonTiles = [];
     render();
   } else if (act === "lesson-speaking-rec") {
@@ -2360,8 +2651,17 @@ document.addEventListener("click", async (e) => {
       render();
       try {
         state.speakingResult = await analyzeSpeechWithAi(ex.englishTarget, audio, state.language);
+        if (state.speakingResult.score >= 55) {
+          playSuccessChime();
+          hapticSuccess();
+        } else {
+          playErrorBuzz();
+          hapticError();
+        }
       } catch (err) {
         state.speakingError = err?.message || "Speech analysis unavailable.";
+        playErrorBuzz();
+        hapticError();
       } finally {
         state.speakingBusy = false;
         render();
@@ -2391,11 +2691,15 @@ document.addEventListener("click", async (e) => {
     state.lessonIsCorrect = ok;
     if (ok) {
       state.lessonCorrect += 1;
-      playTone(660, 100);
+      playSuccessChime();
+      hapticSuccess();
     } else {
-      playTone(220, 140, "triangle");
+      playErrorBuzz();
+      hapticError();
     }
-    hapticTap(true);
+    if ((ex.type === "SPELLING" || ex.type === "SENTENCE_BUILDING") && ex.englishTarget) {
+      setTimeout(() => speakEnglish(ex.englishTarget), 360);
+    }
     render();
   } else if (act === "lesson-next") {
     const lesson = findLesson(state.activeLessonId);
@@ -2408,19 +2712,27 @@ document.addEventListener("click", async (e) => {
       state.lessonTiles = [];
       state.speakingResult = null;
       state.speakingError = "";
+      autoSpeakExercise(lesson.exercises[state.lessonIdx]);
     } else {
       const acc = Math.round((state.lessonCorrect / lesson.exercises.length) * 100);
       await completeLessonInFirestore(lesson, acc);
       state.lessonCompletedStats = { accuracy: acc, xp: lesson.xpReward };
+      playLessonCompleteFanfare();
+      hapticCelebrate();
     }
     render();
   } else if (act === "claim-lesson") {
+    hapticTap(true);
     state.overlay = null;
     state.lessonCompletedStats = null;
     render();
   } else if (act === "pick-speaking-card") {
+    hapticTap();
     state.speakingIdx = Number(el.dataset.idx);
     state.speakingResult = null;
+    state.speakingError = "";
+    const card = SPEAKING_CARDS[state.speakingIdx % SPEAKING_CARDS.length];
+    if (card?.englishText) speakEnglish(card.englishText);
     render();
   } else if (act === "toggle-speaking-rec") {
     const card = SPEAKING_CARDS[state.speakingIdx % SPEAKING_CARDS.length];
@@ -2432,18 +2744,27 @@ document.addEventListener("click", async (e) => {
       try {
         const res = await analyzeSpeechWithAi(target, audio, state.language);
         state.speakingResult = res;
+        if (res.score >= 70) {
+          playSuccessChime();
+          hapticSuccess();
+        } else {
+          playErrorBuzz();
+          hapticError();
+        }
         if (state.authUser?.uid && fbDb) {
           addDoc(collection(fbDb, "users", state.authUser.uid, "speakingAttempts"), {
-            promptText: target,
-            score: res.score,
-            mispronouncedSounds: res.mispronouncedSounds,
-            advice: res.advice,
+            promptText: target.slice(0, 240),
+            score: Math.round(res.score),
+            mispronouncedSounds: res.mispronouncedSounds.slice(0, 12),
+            advice: res.advice.slice(0, 600),
             language: state.language,
             createdAt: serverTimestamp()
           }).catch(() => {});
         }
       } catch (err) {
         state.speakingError = err?.message || "Speech analysis unavailable.";
+        playErrorBuzz();
+        hapticError();
       } finally {
         state.speakingBusy = false;
         render();
@@ -2467,24 +2788,62 @@ document.addEventListener("click", async (e) => {
   } else if (act === "social-subtab") {
     hapticTap();
     state.socialSubTab = el.dataset.sub;
+    state.socialError = "";
+    state.socialNotice = "";
     render();
   } else if (act === "open-peer") {
     hapticTap();
+    state.socialError = "";
+    state.socialNotice = "";
     state.selectedPeerUid = el.dataset.uid;
     render();
   } else if (act === "send-friend") {
-    await sendFriendRequest(el.dataset.uid);
-    state.selectedPeerUid = null;
+    hapticTap(true);
+    state.socialError = "";
+    state.socialNotice = "";
+    try {
+      await sendFriendRequest(el.dataset.uid);
+      playSuccessChime();
+      hapticSuccess();
+      state.socialNotice = uiText("request_sent_btn", state.language);
+      state.selectedPeerUid = null;
+    } catch (err) {
+      playErrorBuzz();
+      hapticError();
+      state.socialError = err?.message || "Failed to send friend request.";
+    }
     render();
   } else if (act === "accept-friend") {
-    await acceptFriendRequest(el.dataset.pid);
-    state.selectedPeerUid = null;
+    hapticTap(true);
+    state.socialError = "";
+    state.socialNotice = "";
+    try {
+      await acceptFriendRequest(el.dataset.pid);
+      playSuccessChime();
+      hapticSuccess();
+      state.socialNotice = uiText("friends_badge", state.language);
+      state.selectedPeerUid = null;
+    } catch (err) {
+      playErrorBuzz();
+      hapticError();
+      state.socialError = err?.message || "Failed to accept friend request.";
+    }
     render();
   } else if (act === "remove-friend") {
-    await removeFriendOrRequest(el.dataset.pid);
-    state.selectedPeerUid = null;
+    hapticTap();
+    state.socialError = "";
+    state.socialNotice = "";
+    try {
+      await removeFriendOrRequest(el.dataset.pid);
+      state.selectedPeerUid = null;
+    } catch (err) {
+      playErrorBuzz();
+      hapticError();
+      state.socialError = err?.message || "Failed to update friend.";
+    }
     render();
   } else if (act === "open-chat") {
+    hapticTap();
     state.selectedPeerUid = null;
     openChatRoom(el.dataset.uid);
   } else if (act === "send-chat-msg") {
@@ -2514,7 +2873,7 @@ document.addEventListener("click", async (e) => {
   } else if (act === "toggle-sound") {
     state.soundFxEnabled = !state.soundFxEnabled;
     localStorage.setItem("fp_sound", String(state.soundFxEnabled));
-    playTone(620, 80);
+    playTone(620, 80, "triangle", 0, 0.09);
     render();
   } else if (act === "pref-lang") {
     hapticTap();
