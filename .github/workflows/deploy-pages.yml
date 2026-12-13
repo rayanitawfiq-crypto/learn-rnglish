@@ -43,7 +43,10 @@ jobs:
             let src = fs.readFileSync(cfgPath, "utf8");
             const kB64 = Buffer.from(apiKey, "utf8").toString("base64");
             const aB64 = Buffer.from(appId, "utf8").toString("base64");
-            src = src.replace(/k:\s*"[^"]*"/, `k: "${kB64}"`).replace(/a:\s*"[^"]*"/, `a: "${aB64}"`);
+            src = src.replace(
+              /const RUNTIME_SEALED = \{[\s\S]*?\};/,
+              `const RUNTIME_SEALED = {\n  k: "${kB64}",\n  a: "${aB64}"\n};`
+            );
             fs.writeFileSync(cfgPath, src, "utf8");
           '
 
