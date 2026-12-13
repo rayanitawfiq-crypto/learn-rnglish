@@ -1,0 +1,60 @@
+name: Deploy FluentPath PWA to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build_and_deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare static site with GitHub Actions Secrets
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+        run: |
+          rm -rf _site
+          cp -r docs _site
+          node -e '
+            const fs = require("fs");
+            const apiKey = (process.env.FIREBASE_API_KEY || "").trim();
+            const appId = (process.env.FIREBASE_APP_ID || "").trim();
+            if (!apiKey || !appId) {
+              console.error("Missing GitHub Actions Secrets: FIREBASE_API_KEY and/or FIREBASE_APP_ID.");
+              process.exit(1);
+            }
+            const cfgPath = "_site/firebase-config.js";
+            let src = fs.readFileSync(cfgPath, "utf8");
+            const kB64 = Buffer.from(apiKey, "utf8").toString("base64");
+            const aB64 = Buffer.from(appId, "utf8").toString("base64");
+            src = src.replace(/k:\s*"[^"]*"/, `k: "${kB64}"`).replace(/a:\s*"[^"]*"/, `a: "${aB64}"`);
+            fs.writeFileSync(cfgPath, src, "utf8");
+          '
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,31 +1,48 @@
 /**
- * Firebase Web & Shared Backend Configuration for FluentPath PWA (GitHub Pages / iPhone Safari).
+ * Firebase Web & Shared Backend Configuration for FluentPath PWA.
  *
- * Connected to the exact same Firebase project and named Firestore database as the Android app:
- * - Project ID: gen-lang-client-0948692290
- * - Firestore Database ID: ai-studio-android-zimaneng-ba3ad46d-8626-433f-8dae-40d2b42359ee
- *
- * To enable Google Sign-In & live sync on your GitHub Pages domain:
- * 1. In Firebase Console -> Project Settings -> Your apps -> Add Web app (</>), copy `apiKey` & `appId` below
- *    (or paste them once in the in-app "Firebase Web Setup" modal).
- * 2. In Firebase Console -> Authentication -> Settings -> Authorized domains, add your GitHub Pages domain
- *    (e.g. `<username>.github.io`).
+ * Keys are NOT stored in plain text in the GitHub repository.
+ * At deploy time, `.github/workflows/deploy-pages.yml` injects the runtime
+ * encoded values from GitHub Actions Secrets (`FIREBASE_API_KEY` and `FIREBASE_APP_ID`).
  */
 export const ADMIN_EMAIL = "rayanitawfiq@gmail.com";
 export const FIRESTORE_DATABASE_ID = "ai-studio-android-zimaneng-ba3ad46d-8626-433f-8dae-40d2b42359ee";
 
+const RUNTIME_SEALED = {
+  k: "",
+  a: ""
+};
+
+function revealSealed(b64) {
+  if (!b64) return "";
+  try {
+    return atob(String(b64).trim()).trim();
+  } catch {
+    return "";
+  }
+}
+
 export const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyA6_SMtZ9-6n00mrafN74NhhERc05lVYgU",
+  apiKey: revealSealed(RUNTIME_SEALED.k),
   authDomain: "gen-lang-client-0948692290.firebaseapp.com",
   projectId: "gen-lang-client-0948692290",
   storageBucket: "gen-lang-client-0948692290.firebasestorage.app",
   messagingSenderId: "427594830801",
-  appId: "1:427594830801:web:c14a89435b0ad44f2686f0"
+  appId: revealSealed(RUNTIME_SEALED.a)
 };
 
-const STORAGE_KEY = "fluentpath_web_firebase_config_v1";
+const STORAGE_KEY = "fluentpath_web_firebase_config_v2";
+const LEGACY_STORAGE_KEY = "fluentpath_web_firebase_config_v1";
 
 export function loadFirebaseWebConfig() {
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  if (isFirebaseWebConfigured(DEFAULT_FIREBASE_CONFIG)) {
+    return { ...DEFAULT_FIREBASE_CONFIG };
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     if (saved && saved.apiKey && saved.appId) {

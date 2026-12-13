@@ -24,7 +24,7 @@ import {
 
 // --- Firebase v11 ESM CDN ---
 const FB_VER = "11.10.0";
-import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
   getAuth,
   GoogleAuthProvider,
@@ -397,13 +397,25 @@ function applyTheme() {
 }
 
 // --- Firebase Boot & Subscriptions ---
-function initFirebaseIfConfigured() {
+let fbConfigSig = "";
+
+async function initFirebaseIfConfigured() {
   const cfg = state.firebaseConfig;
   if (!isFirebaseWebConfigured(cfg)) {
     return false;
   }
+  const sig = `${cfg.apiKey}|${cfg.appId}|${cfg.projectId}`;
+  if (fbApp && fbConfigSig === sig) {
+    return true;
+  }
   try {
-    fbApp = getApps().length ? getApps()[0] : initializeApp(cfg);
+    clearSubs();
+    const existingApps = getApps();
+    if (existingApps.length) {
+      await Promise.all(existingApps.map((a) => deleteApp(a).catch(() => {})));
+    }
+    fbApp = initializeApp(cfg);
+    fbConfigSig = sig;
     fbAuth = getAuth(fbApp);
     fbDb = getFirestore(fbApp, FIRESTORE_DATABASE_ID);
 
@@ -1002,32 +1014,28 @@ function renderAuth() {
 
         ${!configured ? `
           <div style="padding:12px;border-radius:16px;background:var(--gold-container);text-align:start;font-size:0.88rem;">
-            <strong>Firebase Web Setup Required</strong>
-            <p style="margin:6px 0;">Paste your Firebase Web <code>apiKey</code> &amp; <code>appId</code> (Project: <span class="ltr">${esc(state.firebaseConfig.projectId)}</span>) to connect live Google Sign-In &amp; Firestore sync on GitHub Pages.</p>
-            <button class="tactile-btn gold" data-action="open-fb-modal" style="min-height:44px;font-size:0.9rem;">Configure Firebase Web App</button>
+            <strong>Setup Pending</strong>
+            <p style="margin:6px 0;">Add <code>FIREBASE_API_KEY</code> and <code>FIREBASE_APP_ID</code> in GitHub Actions Secrets and deploy via GitHub Pages.</p>
+            <button class="tactile-btn gold" data-action="open-fb-modal" style="min-height:44px;font-size:0.9rem;">Connect</button>
           </div>
         ` : ""}
 
         ${state.firebaseStatusMsg ? `<div class="badge banned" style="padding:10px;border-radius:12px;">${esc(state.firebaseStatusMsg)}</div>` : ""}
 
         <button class="tactile-btn" data-action="google-signin">${esc(uiText("sign_in_google", L))}</button>
-        <button class="tactile-btn outline" data-action="open-fb-modal" style="min-height:44px;font-size:0.88rem;">⚙ Firebase Web Config</button>
       </div>
     </div>
   `;
 }
 
 function renderFirebaseConfigModal() {
+  if (isFirebaseWebConfigured(state.firebaseConfig)) return "";
   return `
     <div class="modal-backdrop" data-action="close-modals">
       <div class="modal-sheet" onclick="event.stopPropagation()">
-        <h3 style="margin:0;">Firebase Web App Config</h3>
-        <p style="margin:0;font-size:0.88rem;color:var(--text-muted);">
-          Project: <strong class="ltr">${esc(state.firebaseConfig.projectId)}</strong><br/>
-          Database: <strong class="ltr" style="font-size:0.78rem;">${esc(FIRESTORE_DATABASE_ID)}</strong>
-        </p>
-        <input id="fb-api-key" class="text-input ltr" placeholder="Firebase Web apiKey (AIza...)" value="${esc(state.firebaseConfig.apiKey)}" />
-        <input id="fb-app-id" class="text-input ltr" placeholder="Firebase Web appId (1:...:web:...)" value="${esc(state.firebaseConfig.appId)}" />
+        <h3 style="margin:0;">Connect Backend</h3>
+        <input id="fb-api-key" type="password" autocomplete="off" class="text-input ltr" placeholder="Web API Key" value="" />
+        <input id="fb-app-id" type="password" autocomplete="off" class="text-input ltr" placeholder="Web App ID" value="" />
         <button class="tactile-btn" data-action="save-fb-config">Save &amp; Connect</button>
       </div>
     </div>
@@ -2080,15 +2088,17 @@ document.addEventListener("click", async (e) => {
     state.onboardingStep = Math.min(3, state.onboardingStep + 1);
     render();
   } else if (act === "open-fb-modal") {
-    state.showFirebaseModal = true;
-    render();
+    if (!isFirebaseWebConfigured(state.firebaseConfig)) {
+      state.showFirebaseModal = true;
+      render();
+    }
   } else if (act === "save-fb-config") {
     const apiKey = document.getElementById("fb-api-key")?.value || "";
     const appId = document.getElementById("fb-app-id")?.value || "";
     state.firebaseConfig = saveFirebaseWebConfig(apiKey, appId);
     state.showFirebaseModal = false;
     state.firebaseStatusMsg = "";
-    initFirebaseIfConfigured();
+    await initFirebaseIfConfigured();
     render();
   } else if (act === "google-signin") {
     hapticTap(true);
@@ -2442,5 +2452,5 @@ async function runVipInteraction(audio, text) {
 
 // --- Boot ---
 applyTheme();
-initFirebaseIfConfigured();
+initFirebaseIfConfigured().finally(() => render());
 render();
