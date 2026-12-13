@@ -1,4 +1,4 @@
-const CACHE_NAME = "fluentpath-pwa-v3";
+const CACHE_NAME = "fluentpath-pwa-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -36,12 +36,15 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes("/__/")) return;
 
   event.respondWith(
     fetch(req)
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+        if (!url.search) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+        }
         return res;
       })
       .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))

@@ -29,6 +29,10 @@ const FB_VER = "11.10.0";
 import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
   getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
@@ -419,7 +423,14 @@ async function initFirebaseIfConfigured() {
     }
     fbApp = initializeApp(cfg);
     fbConfigSig = sig;
-    fbAuth = getAuth(fbApp);
+    try {
+      fbAuth = initializeAuth(fbApp, {
+        persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+        popupRedirectResolver: browserPopupRedirectResolver
+      });
+    } catch {
+      fbAuth = getAuth(fbApp);
+    }
     fbDb = getFirestore(fbApp, FIRESTORE_DATABASE_ID);
 
     getRedirectResult(fbAuth)
@@ -641,16 +652,23 @@ async function bootstrapSignedInUser(user) {
   render();
 }
 
-async function handleGoogleSignIn() {
+async function handleGoogleSignIn(triggerEl) {
   if (!fbAuth) {
-    state.showFirebaseModal = true;
+    state.firebaseStatusMsg = state.language === "arabic"
+      ? "تسجيل الدخول غير مفعّل حالياً على هذا الرابط."
+      : state.language === "sorani"
+        ? "چوونەژوورەوە هێشتا لەسەر ئەم لینکە چالاک نەکراوە."
+        : "چوونەژوور هێشتا ل سەر ڤێ لینکێ نەهاتیە چالاککرن.";
     render();
     return;
   }
   if (state.authBusy) return;
   state.authBusy = true;
   state.firebaseStatusMsg = "";
-  render();
+  if (triggerEl) {
+    triggerEl.disabled = true;
+    triggerEl.textContent = "⏳ ...";
+  }
 
   if (fbAuth.currentUser) {
     try {
@@ -666,6 +684,9 @@ async function handleGoogleSignIn() {
 
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
+  const isIos = /iP(hone|ad|od)/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
   try {
     const cred = await signInWithPopup(fbAuth, provider);
     if (cred?.user && state.screen === "auth") {
@@ -673,12 +694,20 @@ async function handleGoogleSignIn() {
     }
   } catch (e) {
     const code = e?.code || "";
-    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || /popup/i.test(code)) {
+    if (!isIos && (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment")) {
       await signInWithRedirect(fbAuth, provider).catch((err2) => {
         state.authBusy = false;
         state.firebaseStatusMsg = err2?.message || "Redirect sign-in failed.";
         render();
       });
+    } else if (code === "auth/popup-blocked") {
+      state.authBusy = false;
+      state.firebaseStatusMsg = state.language === "arabic"
+        ? "تم حظر النافذة المنبثقة في سفاري. اضغط مرة أخرى واختر «السماح»."
+        : state.language === "sorani"
+          ? "سەفاری پەنجەرەی چوونەژوورەوەی ڕاگرت. دووبارە دابگرە و «Allow» هەڵبژێرە."
+          : "سافاری پەنجەرەیا گووگڵی ڕاگرت. جارەکا دی لێ بدە و «Allow / پەسەند بکە» هەلبژێرە.";
+      render();
     } else if (code === "auth/api-key-not-valid" || /api-key-not-valid/i.test(e?.message || "")) {
       if (!isFirebaseWebConfigured(DEFAULT_FIREBASE_CONFIG)) {
         state.firebaseConfig = clearSavedFirebaseWebConfig();
@@ -1129,21 +1158,12 @@ function renderOnboarding() {
 
 function renderAuth() {
   const L = state.language;
-  const configured = isFirebaseWebConfigured(state.firebaseConfig);
   return `
     <div style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;">
       <div class="card" style="width:100%;max-width:460px;display:flex;flex-direction:column;gap:14px;text-align:center;">
         <div style="margin:0 auto;">${owlFaceSvg(84)}</div>
         <h2 style="margin:0;">${esc(uiText("sign_in_title", L))}</h2>
         <p style="margin:0;color:var(--text-muted);">${esc(uiText("sign_in_subtitle", L))}</p>
-
-        ${!configured ? `
-          <div style="padding:12px;border-radius:16px;background:var(--gold-container);text-align:start;font-size:0.88rem;">
-            <strong>Setup Pending</strong>
-            <p style="margin:6px 0;">Add <code>FIREBASE_API_KEY</code> and <code>FIREBASE_APP_ID</code> in GitHub Actions Secrets and deploy via GitHub Pages.</p>
-            <button class="tactile-btn gold" data-action="open-fb-modal" style="min-height:44px;font-size:0.9rem;">Connect</button>
-          </div>
-        ` : ""}
 
         ${state.firebaseStatusMsg ? `<div class="badge banned" style="padding:10px;border-radius:12px;">${esc(state.firebaseStatusMsg)}</div>` : ""}
 
@@ -1156,17 +1176,7 @@ function renderAuth() {
 }
 
 function renderFirebaseConfigModal() {
-  if (isFirebaseWebConfigured(state.firebaseConfig)) return "";
-  return `
-    <div class="modal-backdrop" data-action="close-modals">
-      <div class="modal-sheet" onclick="event.stopPropagation()">
-        <h3 style="margin:0;">Connect Backend</h3>
-        <input id="fb-api-key" type="password" autocomplete="off" class="text-input ltr" placeholder="Web API Key" value="" />
-        <input id="fb-app-id" type="password" autocomplete="off" class="text-input ltr" placeholder="Web App ID" value="" />
-        <button class="tactile-btn" data-action="save-fb-config">Save &amp; Connect</button>
-      </div>
-    </div>
-  `;
+  return "";
 }
 
 function renderBanned() {
@@ -2229,7 +2239,7 @@ document.addEventListener("click", async (e) => {
     render();
   } else if (act === "google-signin") {
     hapticTap(true);
-    await handleGoogleSignIn();
+    await handleGoogleSignIn(el);
   } else if (act === "signout") {
     hapticTap(true);
     if (fbAuth) await signOut(fbAuth);
