@@ -319,6 +319,7 @@ const state = {
   firebaseConfig: loadFirebaseWebConfig(),
   showFirebaseModal: false,
   firebaseStatusMsg: "",
+  authBusy: false,
   authUser: null,
   profile: null,
   progressMap: {},
@@ -421,26 +422,42 @@ async function initFirebaseIfConfigured() {
     fbAuth = getAuth(fbApp);
     fbDb = getFirestore(fbApp, FIRESTORE_DATABASE_ID);
 
-    getRedirectResult(fbAuth).catch((e) => {
-      if (e?.message) state.firebaseStatusMsg = e.message;
-      render();
-    });
+    getRedirectResult(fbAuth)
+      .then(async (res) => {
+        if (res?.user) {
+          state.authUser = res.user;
+          await bootstrapSignedInUser(res.user);
+        }
+      })
+      .catch((e) => {
+        state.authBusy = false;
+        if (e?.message) state.firebaseStatusMsg = e.message;
+        render();
+      });
 
     onAuthStateChanged(fbAuth, async (user) => {
       clearSubs();
       state.authUser = user;
       if (!user) {
         state.profile = null;
+        state.authBusy = false;
         if (state.screen === "app" || state.screen === "banned") {
           state.screen = "auth";
         }
         render();
         return;
       }
-      await bootstrapSignedInUser(user);
+      try {
+        await bootstrapSignedInUser(user);
+      } catch (e) {
+        state.authBusy = false;
+        state.firebaseStatusMsg = e?.message || "Failed to load user profile.";
+        render();
+      }
     });
     return true;
   } catch (e) {
+    state.authBusy = false;
     state.firebaseStatusMsg = e?.message || "Failed to initialize Firebase Web.";
     return false;
   }
@@ -449,48 +466,76 @@ async function initFirebaseIfConfigured() {
 async function bootstrapSignedInUser(user) {
   const uid = user.uid;
   const userRef = doc(fbDb, "users", uid);
+  const lbRef = doc(fbDb, "leaderboard", uid);
+  const safeName = String(user.displayName || (user.email ? user.email.split("@")[0] : "Learner")).trim().slice(0, 60) || "Learner";
+  const initialPlan = isAdminEmail(user.email) ? "pro" : "basic";
+
   const snap = await getDoc(userRef);
   if (!snap.exists()) {
     const initial = {
       userId: uid,
-      email: user.email || "",
-      displayName: user.displayName || (user.email ? user.email.split("@")[0] : "Learner"),
+      email: String(user.email || "").slice(0, 160),
+      displayName: safeName,
       nativeLanguage: state.language,
       currentLevel: "A1",
       placementCompleted: false,
       xp: 0,
       streakDays: 0,
-      lastPracticeDay: null,
       weeklyDaysMask: 0,
       themeMode: state.theme,
-      photoBase64: null,
-      plan: "basic",
+      plan: initialPlan,
       banned: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
     await setDoc(userRef, initial);
-    await setDoc(doc(fbDb, "leaderboard", uid), {
+    await setDoc(lbRef, {
       userId: uid,
-      displayName: initial.displayName,
+      displayName: safeName,
       nativeLanguage: initial.nativeLanguage,
       currentLevel: initial.currentLevel,
       xp: 0,
       streakDays: 0,
-      photoBase64: null,
       online: true,
-      plan: "basic",
+      plan: initialPlan,
       banned: false,
       lastSeenAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
-  } else if (user.email && !snap.data().email) {
-    await updateDoc(userRef, { email: user.email, updatedAt: serverTimestamp() }).catch(() => {});
-  }
+  } else {
+    const existingData = snap.data() || {};
+    state.profile = { id: snap.id, ...existingData };
+    if (existingData.nativeLanguage) state.language = existingData.nativeLanguage;
+    if (existingData.currentLevel) state.selectedLevel = existingData.currentLevel;
 
-  // Update online presence
-  updateDoc(doc(fbDb, "leaderboard", uid), { online: true, lastSeenAt: serverTimestamp() }).catch(() => {});
+    if (user.email && !existingData.email) {
+      await updateDoc(userRef, { email: String(user.email).slice(0, 160), updatedAt: serverTimestamp() }).catch(() => {});
+    }
+    const lbSnap = await getDoc(lbRef).catch(() => null);
+    if (lbSnap && !lbSnap.exists()) {
+      await setDoc(lbRef, {
+        userId: uid,
+        displayName: String(existingData.displayName || safeName).slice(0, 60),
+        nativeLanguage: existingData.nativeLanguage || state.language,
+        currentLevel: existingData.currentLevel || "A1",
+        xp: Number(existingData.xp || 0),
+        streakDays: Number(existingData.streakDays || 0),
+        online: true,
+        plan: existingData.plan || initialPlan,
+        banned: Boolean(existingData.banned),
+        lastSeenAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }).catch(() => {});
+    } else {
+      updateDoc(lbRef, {
+        online: true,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }).catch(() => {});
+    }
+  }
 
   unsubs.push(onSnapshot(userRef, (d) => {
     if (d.exists()) {
@@ -500,6 +545,8 @@ async function bootstrapSignedInUser(user) {
       state.language = p.nativeLanguage || state.language;
       if (!prevLevel && p.currentLevel) state.selectedLevel = p.currentLevel;
       applyTheme();
+      state.authBusy = false;
+      state.firebaseStatusMsg = "";
       if (p.banned && !isAdminEmail(user.email)) {
         state.screen = "banned";
       } else {
@@ -507,21 +554,26 @@ async function bootstrapSignedInUser(user) {
       }
       render();
     }
+  }, (err) => {
+    state.authBusy = false;
+    state.firebaseStatusMsg = err?.message || "Profile sync failed.";
+    render();
   }));
 
-  unsubs.push(onSnapshot(collection(fbDb, "users", uid, "progress"), (snap2) => {
+  unsubs.push(onSnapshot(collection(fbDb, "users", uid, "lessonProgress"), (snap2) => {
     const map = {};
     snap2.forEach((docSnap) => { map[docSnap.id] = docSnap.data(); });
     state.progressMap = map;
     render();
-  }));
+  }, () => {}));
 
   unsubs.push(onSnapshot(
     query(collection(fbDb, "users", uid, "speakingAttempts"), orderBy("createdAt", "desc"), limit(10)),
     (snap2) => {
       state.speakingHistory = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
-    }
+    },
+    () => {}
   ));
 
   unsubs.push(onSnapshot(
@@ -531,7 +583,8 @@ async function bootstrapSignedInUser(user) {
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((e) => !e.banned);
       render();
-    }
+    },
+    () => {}
   ));
 
   unsubs.push(onSnapshot(
@@ -539,7 +592,8 @@ async function bootstrapSignedInUser(user) {
     (snap2) => {
       state.friendships = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
-    }
+    },
+    () => {}
   ));
 
   unsubs.push(onSnapshot(
@@ -549,7 +603,8 @@ async function bootstrapSignedInUser(user) {
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.lastMessageAt?.seconds || 0) - (a.lastMessageAt?.seconds || 0));
       render();
-    }
+    },
+    () => {}
   ));
 
   if (isAdminEmail(user.email)) {
@@ -558,24 +613,31 @@ async function bootstrapSignedInUser(user) {
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => Number(b.xp || 0) - Number(a.xp || 0));
       render();
-    }));
+    }, () => {}));
     unsubs.push(onSnapshot(collection(fbDb, "supportRequests"), (snap2) => {
       state.supportRequests = snap2.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.status === "pending" ? -1 : 1) - (b.status === "pending" ? -1 : 1));
       render();
-    }));
+    }, () => {}));
   } else {
     unsubs.push(onSnapshot(
       query(collection(fbDb, "supportRequests"), where("userId", "==", uid)),
       (snap2) => {
         state.supportRequests = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
         render();
-      }
+      },
+      () => {}
     ));
   }
 
-  state.screen = "app";
+  state.authBusy = false;
+  state.firebaseStatusMsg = "";
+  if (state.profile?.banned && !isAdminEmail(user.email)) {
+    state.screen = "banned";
+  } else {
+    state.screen = "app";
+  }
   render();
 }
 
@@ -585,13 +647,38 @@ async function handleGoogleSignIn() {
     render();
     return;
   }
+  if (state.authBusy) return;
+  state.authBusy = true;
+  state.firebaseStatusMsg = "";
+  render();
+
+  if (fbAuth.currentUser) {
+    try {
+      await bootstrapSignedInUser(fbAuth.currentUser);
+      return;
+    } catch (err) {
+      state.authBusy = false;
+      state.firebaseStatusMsg = err?.message || "Failed to load account.";
+      render();
+      return;
+    }
+  }
+
   const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
   try {
-    await signInWithPopup(fbAuth, provider);
+    const cred = await signInWithPopup(fbAuth, provider);
+    if (cred?.user && state.screen === "auth") {
+      await bootstrapSignedInUser(cred.user);
+    }
   } catch (e) {
     const code = e?.code || "";
     if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || /popup/i.test(code)) {
-      await signInWithRedirect(fbAuth, provider);
+      await signInWithRedirect(fbAuth, provider).catch((err2) => {
+        state.authBusy = false;
+        state.firebaseStatusMsg = err2?.message || "Redirect sign-in failed.";
+        render();
+      });
     } else if (code === "auth/api-key-not-valid" || /api-key-not-valid/i.test(e?.message || "")) {
       if (!isFirebaseWebConfigured(DEFAULT_FIREBASE_CONFIG)) {
         state.firebaseConfig = clearSavedFirebaseWebConfig();
@@ -600,9 +687,11 @@ async function handleGoogleSignIn() {
         fbDb = null;
         fbConfigSig = "";
       }
+      state.authBusy = false;
       state.firebaseStatusMsg = e?.message || "Invalid Firebase Web API key.";
       render();
     } else {
+      state.authBusy = false;
       state.firebaseStatusMsg = e?.message || "Sign-in failed.";
       render();
     }
@@ -639,7 +728,7 @@ async function completeLessonInFirestore(lesson, scorePercent) {
   if (!uid || !fbDb) return 1;
   const stars = scorePercent >= 90 ? 3 : scorePercent >= 60 ? 2 : 1;
   const userRef = doc(fbDb, "users", uid);
-  const progRef = doc(fbDb, "users", uid, "progress", lesson.id);
+  const progRef = doc(fbDb, "users", uid, "lessonProgress", lesson.id);
   const lbRef = doc(fbDb, "leaderboard", uid);
   const today = todayKey();
   const yesterday = yesterdayKey();
@@ -735,10 +824,11 @@ async function handlePhotoUpload(file) {
 async function submitProUpgradeRequest(note) {
   const uid = state.authUser?.uid;
   if (!uid || !fbDb) return;
-  await setDoc(doc(fbDb, "supportRequests", uid), {
+  const reqId = `${uid}_${Date.now()}`;
+  await setDoc(doc(fbDb, "supportRequests", reqId), {
     userId: uid,
-    userEmail: state.authUser.email || "",
-    displayName: state.profile?.displayName || "Learner",
+    userEmail: String(state.authUser.email || "").slice(0, 160),
+    displayName: String(state.profile?.displayName || "Learner").slice(0, 60),
     requestedPlan: "pro",
     note: String(note || "").trim().slice(0, 300),
     status: "pending",
@@ -812,14 +902,18 @@ function openChatRoom(peerUid) {
   const uid = state.authUser?.uid;
   const pid = pairId(uid, peerUid);
   chatMsgUnsub = onSnapshot(
-    query(collection(fbDb, "chats", pid, "messages"), orderBy("createdAt", "asc"), limit(80)),
+    query(collection(fbDb, "chats", pid, "messages"), where("memberUids", "array-contains", uid)),
     (snap2) => {
-      state.chatMessages = snap2.docs.map((d) => ({ id: d.id, ...d.data() }));
+      state.chatMessages = snap2.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0))
+        .slice(-80);
       markChatSeen(pid, uid);
       render();
       const box = document.getElementById("chat-scroll-box");
       if (box) box.scrollTop = box.scrollHeight;
-    }
+    },
+    () => {}
   );
   render();
 }
@@ -830,7 +924,7 @@ async function markChatSeen(pid, uid) {
   if (room && room.unreadForUid === uid && room.unreadCount > 0) {
     updateDoc(doc(fbDb, "chats", pid), {
       unreadCount: 0,
-      unreadForUid: null,
+      unreadForUid: "",
       lastMessageStatus: "SEEN",
       updatedAt: serverTimestamp()
     }).catch(() => {});
@@ -853,28 +947,46 @@ async function sendChatMessage(peerUid, text) {
   const peer = state.leaderboard.find((e) => e.userId === peerUid);
   const status = peer?.online ? "DELIVERED" : "SENT";
 
-  await addDoc(collection(fbDb, "chats", pid, "messages"), {
+  const msgPayload = {
     pairId: pid,
     memberUids: [uid, peerUid].sort(),
     senderId: uid,
     recipientId: peerUid,
     text: clean.slice(0, 1000),
     status,
-    createdAt: serverTimestamp(),
-    deliveredAt: peer?.online ? serverTimestamp() : null
-  });
+    createdAt: serverTimestamp()
+  };
+  if (peer?.online) {
+    msgPayload.deliveredAt = serverTimestamp();
+  }
+  await addDoc(collection(fbDb, "chats", pid, "messages"), msgPayload);
 
-  await setDoc(doc(fbDb, "chats", pid), {
-    pairId: pid,
-    memberUids: [uid, peerUid].sort(),
-    lastMessageText: clean.slice(0, 120),
-    lastSenderId: uid,
-    lastMessageStatus: status,
-    unreadForUid: peerUid,
-    unreadCount: 1,
-    lastMessageAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  }, { merge: true });
+  const roomRef = doc(fbDb, "chats", pid);
+  const existingRoom = state.chatRooms.find((r) => r.pairId === pid);
+  if (existingRoom) {
+    await updateDoc(roomRef, {
+      lastMessageText: clean.slice(0, 120),
+      lastSenderId: uid,
+      lastMessageStatus: status,
+      unreadForUid: peerUid,
+      unreadCount: Number(existingRoom.unreadForUid === peerUid ? (existingRoom.unreadCount || 0) : 0) + 1,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  } else {
+    await setDoc(roomRef, {
+      pairId: pid,
+      memberUids: [uid, peerUid].sort(),
+      lastMessageText: clean.slice(0, 120),
+      lastSenderId: uid,
+      lastMessageStatus: status,
+      unreadForUid: peerUid,
+      unreadCount: 1,
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  }
 }
 
 // --- VIP 5-Minute Timer ---
@@ -1035,7 +1147,9 @@ function renderAuth() {
 
         ${state.firebaseStatusMsg ? `<div class="badge banned" style="padding:10px;border-radius:12px;">${esc(state.firebaseStatusMsg)}</div>` : ""}
 
-        <button class="tactile-btn" data-action="google-signin">${esc(uiText("sign_in_google", L))}</button>
+        <button class="tactile-btn" data-action="google-signin" ${state.authBusy ? "disabled" : ""}>
+          ${state.authBusy ? "⏳ ..." : esc(uiText("sign_in_google", L))}
+        </button>
       </div>
     </div>
   `;
