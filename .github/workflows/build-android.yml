@@ -176,12 +176,13 @@ jobs:
 
       - name: Publish direct APK download in GitHub Releases
         uses: softprops/action-gh-release@v2
-        continue-on-error: true
         with:
-          tag_name: latest-debug
-          name: Zimanek Android Debug APK
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Zimanek Android Debug APK (#${{ github.run_number }})
           body: |
-            Latest Android `app-debug.apk` built automatically from `main`.
+            Latest Android `app-debug.apk` built automatically from `main` (Build #${{ github.run_number }}).
             Download `app-debug.apk` directly on your Android/Samsung device and install it.
 
             Debug signing SHA-1: `${{ env.DEBUG_SHA1 }}`
