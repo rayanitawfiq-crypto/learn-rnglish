@@ -47,9 +47,9 @@ class ChatTranslatorService {
     private val systemPrompt = content {
         text(
             "You are a precise multilingual translator for chat messages. " +
-                "Translate naturally and accurately into the requested language. " +
-                "When translating to Kurdish Badini, use ONLY authentic Badini (Behdini) in Arabic script and NEVER Sorani. " +
-                "When translating to Kurdish Sorani, use ONLY authentic Sorani (Central Kurdish) in Arabic script and NEVER Badini."
+                "Translate naturally and 100% accurately into the requested language, understanding casual spelling mistakes in the source text. " +
+                "When translating to Kurdish Badini, write STRICTLY in Kurdish-Arabic script (ئەلفابێتا عەرەبی) using authentic Badini (Behdini) vocabulary — NEVER write Latin/Hawar script (a-z) and NEVER mix Sorani. " +
+                "When translating to Kurdish Sorani, write STRICTLY in Kurdish-Arabic script using authentic Sorani — NEVER write Latin/Hawar script (a-z) and NEVER mix Badini."
         )
     }
 
@@ -57,6 +57,7 @@ class ChatTranslatorService {
         responseMimeType = "application/json"
         responseSchema = translationSchema
         maxOutputTokens = 2048
+        temperature = 0.1f
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -64,16 +65,16 @@ class ChatTranslatorService {
 
     private val primaryModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = buildConfig(ThinkingLevel.LOW),
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
             systemInstruction = systemPrompt
         )
     }
 
     private val fallbackModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildConfig(ThinkingLevel.LOW),
             systemInstruction = systemPrompt
         )
     }
@@ -146,29 +147,53 @@ class ChatTranslatorService {
         val clean = text.trim()
         require(clean.isNotBlank()) { "Nothing to translate." }
 
-        val targetDescription = when (target) {
-            TranslationTarget.ENGLISH -> "natural everyday English"
-            TranslationTarget.ARABIC -> "natural Modern Standard Arabic"
-            TranslationTarget.TURKISH -> "natural everyday Turkish"
+        val targetInstructions = when (target) {
+            TranslationTarget.ENGLISH ->
+                "natural, accurate everyday English. Fix minor typos in source when interpreting meaning."
+            TranslationTarget.ARABIC ->
+                "natural Modern Standard Arabic."
+            TranslationTarget.TURKISH ->
+                "natural everyday Turkish."
             TranslationTarget.KURDISH -> if (userKurdishDialect == NativeLanguage.SORANI) {
-                "Kurdish Sorani in Arabic script ONLY (Central Kurdish; do NOT mix Badini words)"
+                "Kurdish Sorani written STRICTLY in Kurdish-Arabic script (ئەلفابێی عەرەبی: ئ ب پ ت ج چ ح خ د ر ڕ ز ژ س ش ع غ ف ڤ ق ک گ ل ڵ م ن هـ ە و ۆ ی ێ).\n" +
+                    "NEVER use Latin/Hawar letters (a-z). NEVER mix Badini.\n" +
+                    "Example: \"Hello my friend\" -> \"سڵاو هاوڕێکەم\"."
             } else {
-                "Kurdish Badini in Arabic script ONLY (Behdini dialect; do NOT mix Sorani words)"
+                "Kurdish Badini (Duhok/Zakho Behdini dialect) written STRICTLY in Kurdish-Arabic script (ئەلفابێتا عەرەبی: ئ ب پ ت ج چ ح خ د ر ڕ ز ژ س ش ع غ ف ڤ ق ک گ ل ڵ م ن هـ ە و ۆ ی ێ).\n" +
+                    "NEVER use Latin/Hawar letters (a-z like Slav, hevalê, Ez, duhokê). NEVER mix Sorani (use دڤێم، گەلەک، هەڤالێ من، پێکڤە، باژێڕێ؛ do NOT use دەمەوێت، زۆر، هاوڕێ).\n" +
+                    "Example: \"Hello my friend\" -> \"سڵاڤ هەڤالێ من\".\n" +
+                    "Example: \"I want tomorrow together go to cafe in Duhok city\" -> \"ئەز دڤێم سوباهی پێکڤە بچینە کافێیەکێ ل باژێڕێ دهۆکێ\"."
             }
         }
 
         val prompt = content {
             text(
-                "Translate the following chat message accurately into $targetDescription.\n" +
+                "Translate the following chat message 100% accurately into $targetInstructions\n" +
                     "Return ONLY the translated text inside JSON field translatedText.\n" +
                     "Message: \"$clean\""
             )
         }
 
         val rawJson = runWithFallback(prompt)
-        val translated = JSONObject(rawJson).optString("translatedText", "").trim()
+        var translated = JSONObject(rawJson).optString("translatedText", "").trim()
         if (translated.isBlank()) {
             throw IllegalStateException("Translation returned empty text.")
+        }
+
+        if (target == TranslationTarget.KURDISH && Regex("[A-Za-z]").containsMatchIn(translated)) {
+            val dialectLabel = if (userKurdishDialect == NativeLanguage.SORANI) "Kurdish Sorani" else "Kurdish Badini"
+            val rewritePrompt = content {
+                text(
+                    "Your previous output still contained Latin letters: \"$translated\".\n" +
+                        "Translate the original message \"$clean\" strictly into $dialectLabel in PURE Kurdish-Arabic script with ZERO English/Latin letters (a-z). Return ONLY translatedText in JSON."
+                )
+            }
+            val retried = runCatching {
+                JSONObject(runWithFallback(rewritePrompt)).optString("translatedText", "").trim()
+            }.getOrNull().orEmpty()
+            if (retried.isNotBlank()) {
+                translated = retried
+            }
         }
         return translated
     }

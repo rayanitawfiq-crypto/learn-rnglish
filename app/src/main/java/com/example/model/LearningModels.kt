@@ -473,7 +473,7 @@ data class VipChatMessage(
 )
 
 object VipAccessPolicy {
-    const val DAILY_LIMIT_SECONDS: Int = 5 * 60 // 5 minutes per day
+    const val DAILY_LIMIT_SECONDS: Int = 10 * 60 // 10 minutes per day
     const val ADMIN_EMAIL: String = "rayanitawfiq@gmail.com"
 
     fun isAdmin(email: String?): Boolean =

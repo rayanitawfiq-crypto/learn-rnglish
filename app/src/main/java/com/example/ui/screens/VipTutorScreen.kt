@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -81,7 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -1013,7 +1012,7 @@ private fun VipUnlockedTutorContent(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Bottom
                             ) {
                                 Surface(
                                     onClick = {
@@ -1056,7 +1055,7 @@ private fun VipUnlockedTutorContent(
 
                                 OutlinedTextField(
                                     value = typedInput,
-                                    onValueChange = { typedInput = it.take(300) },
+                                    onValueChange = { typedInput = it.take(1000) },
                                     placeholder = {
                                         Text(
                                             text = if (isRecording) {
@@ -1067,9 +1066,12 @@ private fun VipUnlockedTutorContent(
                                             maxLines = 1
                                         )
                                     },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = { submitTypedNow() }),
+                                    singleLine = false,
+                                    minLines = 1,
+                                    maxLines = 5,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Sentences
+                                    ),
                                     enabled = !isRecording && vipTutorState !is VipTutorUiState.Thinking,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = OutlinedTextFieldDefaults.colors(

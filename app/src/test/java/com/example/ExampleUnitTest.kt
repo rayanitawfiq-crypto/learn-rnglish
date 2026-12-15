@@ -35,7 +35,7 @@ class ExampleUnitTest {
         val bannedProProfile = UserProfile(userId = "u3", plan = SubscriptionPlan.PRO.code, banned = true)
         assertFalse(VipAccessPolicy.isVipTutorUnlocked(bannedProProfile, "learner@gmail.com"))
 
-        assertEquals(300, VipAccessPolicy.DAILY_LIMIT_SECONDS)
+        assertEquals(600, VipAccessPolicy.DAILY_LIMIT_SECONDS)
     }
 
     @Test

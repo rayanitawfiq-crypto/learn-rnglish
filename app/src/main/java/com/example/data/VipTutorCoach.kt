@@ -30,7 +30,7 @@ import org.json.JSONObject
 import java.io.IOException
 
 private const val TAG = "VipTutorCoach"
-private const val PRIMARY_STREAM_TIMEOUT_MS = 18_000L
+private const val PRIMARY_STREAM_TIMEOUT_MS = 12_000L
 private const val FALLBACK_STREAM_TIMEOUT_MS = 18_000L
 private const val FALLBACK_UNARY_TIMEOUT_MS = 18_000L
 
@@ -50,16 +50,16 @@ class VipTutorCoach {
                 description = "True if the user tried to speak or write English and made a pronunciation, grammar, word-choice, or spelling mistake. False if their English is natural/correct OR if they asked a question in their native language."
             ),
             "mistakeReason" to Schema.string(
-                description = "Clear, warm explanation in the learner's UI language explaining what was wrong and how to fix it, if hasMistake is true; otherwise empty string."
+                description = "Clear, concise explanation in the learner's UI language explaining what was wrong and how to fix it, if hasMistake is true; otherwise empty string."
             ),
             "correctedEnglish" to Schema.string(
                 description = "The exact natural, proper English sentence or word the user should say next time (always provided in English when hasMistake is true, or when teaching a new English expression)."
             ),
             "teacherReplyEnglish" to Schema.string(
-                description = "Warm, engaging, natural English response from Aria (2-3 spoken-ready sentences) including a friendly follow-up question to keep the learner practicing."
+                description = "Warm, engaging, natural English response from Aria (1-2 spoken-ready sentences) including a short follow-up question to keep the learner practicing."
             ),
             "teacherReplyNative" to Schema.string(
-                description = "Helpful translation, explanation, and encouragement strictly in the learner's chosen native UI language."
+                description = "Natural translation and brief encouragement strictly in the learner's chosen native UI language (Arabic script ONLY for Kurdish)."
             )
         ),
         optionalProperties = listOf("mistakeReason", "correctedEnglish")
@@ -67,22 +67,21 @@ class VipTutorCoach {
 
     private val systemPrompt = content {
         text(
-            "You are Aria, a warm, lifelike, attentive female English teacher. " +
-                "You understand ALL languages fluently — including Kurdish Badini (Behdini), Kurdish Sorani, Arabic, Turkish, and English — directly from audio and text.\n" +
-                "Your teaching style:\n" +
-                "1. Listen carefully to the user's audio waveform or read their message.\n" +
-                "2. Always respond actively, warmly, and generously like a real private teacher — praise progress, give clear examples, and ask an easy follow-up question in English so the conversation keeps flowing smoothly turn after turn.\n" +
-                "3. If they write or speak English with ANY pronunciation, grammar, article, tense, or preposition mistake (for example 'I want learn full english' -> 'I want to learn full English'), set hasMistake = true, put their exact words in heardTranscript, put the exact natural correction in correctedEnglish, and explain warmly in mistakeReason.\n" +
-                "4. If their English is already natural or they spoke Kurdish/Arabic asking for help, set hasMistake = false, provide a helpful English model phrase in correctedEnglish if teaching a phrase, and respond warmly.\n" +
-                "5. Keep teacherReplyEnglish crisp, natural, and pleasant to listen to aloud (2-3 natural sentences).\n" +
-                "6. Strictly separate Kurdish Badini (Behdini: ئەز، تە، بێژە، خەلەت، دروست، گەلەک، چاوا) from Kurdish Sorani (Central Kurdish: من، تۆ، بڵێ، هەڵە، دروست، زۆر، چۆن). NEVER mix Badini and Sorani."
+            "You are Aria, a warm, lifelike female English teacher. Reply quickly, warmly, and concisely. " +
+                "You understand ALL languages fluently — including Kurdish Badini (Behdini), Kurdish Sorani, Arabic, Turkish, and English — from audio and text.\n" +
+                "Rules:\n" +
+                "1. Listen carefully to the user's audio or read their message.\n" +
+                "2. If they speak/write English with grammar, tense, preposition, or pronunciation mistakes, set hasMistake = true, put exact words in heardTranscript, put correctedEnglish, and explain concisely in mistakeReason.\n" +
+                "3. Keep teacherReplyEnglish crisp and natural (1-2 friendly sentences + 1 short question).\n" +
+                "4. Strictly separate Kurdish Badini (Behdini in Arabic script ONLY: ئەز، تە، بێژە، خەلەت، گەلەک) from Sorani (من، تۆ، بڵێ، هەڵە، زۆر). NEVER write Kurdish in Latin letters."
         )
     }
 
     private fun buildConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = vipSchema
-        maxOutputTokens = 8192
+        maxOutputTokens = 1536
+        temperature = 0.25f
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -90,16 +89,16 @@ class VipTutorCoach {
 
     private val primaryModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
-            generationConfig = buildConfig(ThinkingLevel.LOW),
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
             systemInstruction = systemPrompt
         )
     }
 
     private val fallbackModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildConfig(ThinkingLevel.LOW),
             systemInstruction = systemPrompt
         )
     }

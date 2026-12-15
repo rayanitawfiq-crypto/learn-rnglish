@@ -315,16 +315,18 @@ class WebAudioRecorder {
 const micRecorder = new WebAudioRecorder();
 
 // --- Gemini API + Firebase AI Logic (Web) ---
-async function callGeminiRest(apiKey, parts, jsonMode = true) {
-  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"];
+async function callGeminiRest(apiKey, parts, jsonMode = true, { fast = false, temperature = 0.3 } = {}) {
+  const models = fast
+    ? ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]
+    : ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"];
   let lastErr = null;
   for (const modelId of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
     const body = {
       contents: [{ role: "user", parts }],
       generationConfig: jsonMode
-        ? { responseMimeType: "application/json", temperature: 0.3 }
-        : { temperature: 0.3 }
+        ? { responseMimeType: "application/json", temperature }
+        : { temperature }
     };
     const resp = await fetch(url, {
       method: "POST",
@@ -356,17 +358,22 @@ async function callGeminiRest(apiKey, parts, jsonMode = true) {
   throw lastErr || new Error("Gemini API unavailable.");
 }
 
-async function callGeminiFirebaseAi(parts) {
+async function callGeminiFirebaseAi(parts, { fast = false, temperature = 0.3 } = {}) {
   if (!fbApp) throw new Error("Firebase is not initialized.");
   if (!fbAiModule) {
     fbAiModule = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-ai.js`);
   }
   const ai = fbAiModule.getAI(fbApp, { backend: new fbAiModule.GoogleAIBackend() });
-  const models = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"];
+  const models = fast
+    ? ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"]
+    : ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"];
   let lastErr = null;
   for (const modelName of models) {
     try {
-      const model = fbAiModule.getGenerativeModel(ai, { model: modelName });
+      const model = fbAiModule.getGenerativeModel(ai, {
+        model: modelName,
+        generationConfig: { temperature }
+      });
       const res = await model.generateContent(parts);
       return res.response.text();
     } catch (err) {
@@ -394,22 +401,22 @@ function localizedAiConfigError(lang, rawErr) {
   return msg || "Gemini AI unavailable.";
 }
 
-async function callGeminiContent(parts, { jsonMode = true, lang = "badini" } = {}) {
+async function callGeminiContent(parts, { jsonMode = true, lang = "badini", fast = false, temperature = 0.3 } = {}) {
   const cfg = state.firebaseConfig || {};
   if (cfg.geminiApiKey) {
     try {
-      return await callGeminiRest(cfg.geminiApiKey, parts, jsonMode);
+      return await callGeminiRest(cfg.geminiApiKey, parts, jsonMode, { fast, temperature });
     } catch (err) {
       throw new Error(localizedAiConfigError(lang, err));
     }
   }
   if (cfg.recaptchaSiteKey && fbAppCheck) {
     try {
-      return await callGeminiFirebaseAi(parts);
+      return await callGeminiFirebaseAi(parts, { fast, temperature });
     } catch (err) {
       if (cfg.apiKey) {
         try {
-          return await callGeminiRest(cfg.apiKey, parts, jsonMode);
+          return await callGeminiRest(cfg.apiKey, parts, jsonMode, { fast, temperature });
         } catch (err2) {
           throw new Error(localizedAiConfigError(lang, err2));
         }
@@ -421,13 +428,13 @@ async function callGeminiContent(parts, { jsonMode = true, lang = "badini" } = {
   // Try Gemini Developer API with the project's Web API key first, then Firebase AI SDK.
   if (cfg.apiKey) {
     try {
-      return await callGeminiRest(cfg.apiKey, parts, jsonMode);
+      return await callGeminiRest(cfg.apiKey, parts, jsonMode, { fast, temperature });
     } catch {
       // fall through to Firebase AI Logic attempt
     }
   }
   try {
-    return await callGeminiFirebaseAi(parts);
+    return await callGeminiFirebaseAi(parts, { fast, temperature });
   } catch (err) {
     throw new Error(localizedAiConfigError(lang, err));
   }
@@ -445,25 +452,24 @@ function parseJsonSafe(raw) {
 
 async function analyzeSpeechWithAi(targetPhrase, audioData, lang) {
   const langName = lang === "badini"
-    ? "Kurdish Badini (Behdini dialect, Arabic script ONLY — never Sorani)"
+    ? "Kurdish Badini (Behdini dialect, Arabic script ONLY — never Sorani, never Latin)"
     : lang === "sorani"
-      ? "Kurdish Sorani (Arabic script ONLY — never Badini)"
+      ? "Kurdish Sorani (Arabic script ONLY — never Badini, never Latin)"
       : "Modern Standard Arabic";
-  const prompt = `Listen directly to the learner's recorded pronunciation of the English phrase: "${targetPhrase}".
-Do not guess from text alone; judge actual spoken phonemes, clarity, stress, and missing sounds.
-Respond strictly in valid JSON with keys:
-{
-  "score": <integer 0-100>,
-  "mispronouncedSounds": [<array of strings like "/θ/ in thank">],
-  "phoneticTip": "<short English IPA or tip>",
-  "advice": "<helpful encouraging coaching in ${langName}>"
-}`;
+  const prompt = `Evaluate the recorded English pronunciation of: "${targetPhrase}".
+Judge directly from the audio. Be encouraging and calibrate scores accurately:
+- 96 to 100 (award 100 when every word is clearly pronounced and understandable; a mild learner accent still gets 96-100 with mispronouncedSounds: []).
+- 80 to 94 only if 1-2 specific sounds are off.
+- 50 to 79 if words are missing or hard to understand.
+- 0 to 25 if silent or wrong phrase.
+Return ONLY compact JSON:
+{"score":<0-100>,"mispronouncedSounds":[<max 5 short items>],"phoneticTip":"<short IPA>","advice":"<short helpful tip in ${langName}>"}`;
   const raw = await callGeminiContent(
     [
       { text: prompt },
       { inlineData: { data: audioData.base64, mimeType: audioData.mimeType } }
     ],
-    { jsonMode: true, lang }
+    { jsonMode: true, lang, fast: true, temperature: 0.2 }
   );
   const parsed = parseJsonSafe(raw);
   return {
@@ -478,46 +484,73 @@ Respond strictly in valid JSON with keys:
 
 async function interactWithAriaAi(audioData, userText, lang) {
   const langName = lang === "badini"
-    ? "Kurdish Badini (Behdini dialect, Arabic script ONLY — never Sorani)"
+    ? "Kurdish Badini (Behdini dialect, Arabic script ONLY — never Sorani, never Latin)"
     : lang === "sorani"
-      ? "Kurdish Sorani (Arabic script ONLY — never Badini)"
+      ? "Kurdish Sorani (Arabic script ONLY — never Badini, never Latin)"
       : "Modern Standard Arabic";
   const parts = [
     {
-      text: `You are Aria, a warm, realistic female English teacher speaking directly with a learner.
-Understand any language the learner speaks or types (Kurdish Badini, Kurdish Sorani, Arabic, or English).
-If they speak/write English with grammar/pronunciation mistakes, set hasMistake=true, explain mistakeReason in ${langName}, and give correctedEnglish.
-Reply naturally in teacherReplyEnglish and translate/explain warmly in teacherReplyNative (${langName}).
-Respond strictly in JSON:
-{
-  "heardTranscript": "...",
-  "detectedLanguage": "...",
-  "hasMistake": true/false,
-  "mistakeReason": "...",
-  "correctedEnglish": "...",
-  "teacherReplyEnglish": "...",
-  "teacherReplyNative": "..."
-}${userText ? `\nLearner message: "${userText}"` : ""}`
+      text: `You are Aria, a warm female English teacher. Reply fast, concisely, and naturally.
+Understand any language (Kurdish Badini, Kurdish Sorani, Arabic, Turkish, or English).
+If the learner makes English grammar/pronunciation/word mistakes, set hasMistake=true, explain mistakeReason in ${langName}, and give correctedEnglish.
+Keep teacherReplyEnglish crisp (1-2 friendly sentences + 1 short question) and translate/explain warmly in teacherReplyNative (${langName}).
+Return compact JSON ONLY:
+{"heardTranscript":"...","detectedLanguage":"...","hasMistake":true,"mistakeReason":"...","correctedEnglish":"...","teacherReplyEnglish":"...","teacherReplyNative":"..."}${userText ? `\nLearner message: "${userText}"` : ""}`
     }
   ];
   if (audioData) {
     parts.push({ inlineData: { data: audioData.base64, mimeType: audioData.mimeType } });
   }
-  const raw = await callGeminiContent(parts, { jsonMode: true, lang });
+  const raw = await callGeminiContent(parts, { jsonMode: true, lang, fast: true, temperature: 0.25 });
   return parseJsonSafe(raw);
 }
 
 async function translateMessageWithAi(text, targetLang, uiLang) {
-  const targetDesc = targetLang === "kurdish"
-    ? (uiLang === "sorani" ? "Kurdish Sorani (Arabic script)" : "Kurdish Badini (Arabic script)")
-    : targetLang === "arabic" ? "Arabic"
-      : targetLang === "turkish" ? "Turkish"
-        : "English";
-  const raw = await callGeminiContent(
-    [{ text: `Translate the following chat message accurately into ${targetDesc}. Return ONLY the translated text:\n\n${text}` }],
-    { jsonMode: false, lang: uiLang }
-  );
-  return String(raw || "").trim();
+  let prompt = "";
+  if (targetLang === "kurdish") {
+    if (uiLang === "sorani") {
+      prompt = `Translate this chat message 100% accurately into natural Kurdish Sorani (Central Kurdish) written STRICTLY in Kurdish-Arabic script (ئەلفابێی عەرەبی: ئ ب پ ت ج چ ح خ د ر ڕ ز ژ س ش ع غ ف ڤ ق ک گ ل ڵ م ن هـ ە و ۆ ی ێ).
+CRITICAL RULES:
+- Use ONLY Kurdish-Arabic letters. NEVER write any Latin letters (a-z / Hawar script).
+- Use authentic Sorani vocabulary ONLY (do NOT use Badini words).
+- Example: "Hello my friend" -> "سڵاو هاوڕێکەم"
+- Return ONLY the final Kurdish Sorani sentence, with no quotes or explanation.
+
+Message: ${text}`;
+    } else {
+      prompt = `Translate this chat message 100% accurately into natural Kurdish Badini (Behdini dialect) written STRICTLY in Kurdish-Arabic script (ئەلفابێتا عەرەبی: ئ ب پ ت ج چ ح خ د ر ڕ ز ژ س ش ع غ ف ڤ ق ک گ ل ڵ م ن هـ ە و ۆ ی ێ).
+CRITICAL RULES:
+- Use ONLY Kurdish-Arabic letters. NEVER write any Latin letters (a-z / Hawar script like 'Slav', 'hevalê', 'Ez', 'duhokê').
+- Use authentic Badini (Duhok/Zakho Behdini) vocabulary ONLY (use دڤێم، گەلەک، هەڤالێ من، پێکڤە، باژێڕێ؛ do NOT use Sorani like دەمەوێت، زۆر، هاوڕێ).
+- Example: "Hello my friend" -> "سڵاڤ هەڤالێ من"
+- Example: "I want tomorrow together go to cafe in Duhok city" -> "ئەز دڤێم سوباهی پێکڤە بچینە کافێیەکێ ل باژێڕێ دهۆکێ"
+- Return ONLY the final Kurdish Badini sentence in Arabic script, with no quotes or explanation.
+
+Message: ${text}`;
+    }
+  } else {
+    const targetDesc = targetLang === "arabic"
+      ? "natural Modern Standard Arabic"
+      : targetLang === "turkish"
+        ? "natural everyday Turkish"
+        : "natural everyday English";
+    prompt = `Translate the following chat message 100% accurately into ${targetDesc}. Fix minor spelling mistakes in the source when understanding its meaning. Return ONLY the translated sentence:\n\n${text}`;
+  }
+
+  let out = String(
+    await callGeminiContent([{ text: prompt }], { jsonMode: false, lang: uiLang, fast: true, temperature: 0.1 })
+  ).trim().replace(/^["«]|["»]$/g, "");
+
+  if (targetLang === "kurdish" && /[A-Za-z]/.test(out)) {
+    const dialectLabel = uiLang === "sorani" ? "Kurdish Sorani" : "Kurdish Badini (Behdini)";
+    const rewritePrompt = `Your previous output still contained Latin letters: "${out}".
+Translate the original message "${text}" strictly into ${dialectLabel} using PURE Kurdish-Arabic script (ئەلفابێتا عەرەبی) with ZERO English/Latin letters (a-z). Return ONLY the Kurdish-Arabic text.`;
+    const retried = String(
+      await callGeminiContent([{ text: rewritePrompt }], { jsonMode: false, lang: uiLang, fast: true, temperature: 0.1 })
+    ).trim().replace(/^["«]|["»]$/g, "");
+    if (retried) out = retried;
+  }
+  return out;
 }
 
 // --- Application State ---
@@ -556,6 +589,7 @@ const state = {
   socialNotice: "",
   activeChatPeerUid: null,
   chatMessages: [],
+  chatDraft: "",
   msgTranslations: {},
 
   // Placement / Lesson Player
@@ -583,6 +617,7 @@ const state = {
   speakingError: "",
 
   vipMessages: [],
+  vipDraft: "",
   vipLatestReply: null,
   vipBusy: false,
   vipError: "",
@@ -1246,20 +1281,22 @@ async function sendChatMessage(peerUid, text) {
   }
 }
 
-// --- VIP 5-Minute Timer ---
+// --- VIP 10-Minute Timer ---
+const VIP_DAILY_LIMIT_SEC = 600;
+
 function syncVipTimer() {
-  const shouldRun = state.screen === "app" && state.tab === "vip" && isVipUnlocked(state.profile, state.authUser?.email) && state.vipUsedToday < 300;
+  const shouldRun = state.screen === "app" && state.tab === "vip" && isVipUnlocked(state.profile, state.authUser?.email) && state.vipUsedToday < VIP_DAILY_LIMIT_SEC;
   if (shouldRun && !vipTimerInterval) {
     vipTimerInterval = setInterval(() => {
-      if (state.tab === "vip" && state.vipUsedToday < 300) {
+      if (state.tab === "vip" && state.vipUsedToday < VIP_DAILY_LIMIT_SEC) {
         state.vipUsedToday += 1;
         localStorage.setItem(`fp_vip_${todayKey()}`, String(state.vipUsedToday));
         const el = document.getElementById("vip-timer-text");
         if (el) {
-          const rem = Math.max(0, 300 - state.vipUsedToday);
+          const rem = Math.max(0, VIP_DAILY_LIMIT_SEC - state.vipUsedToday);
           el.textContent = `${String(Math.floor(rem / 60)).padStart(2, "0")}:${String(rem % 60).padStart(2, "0")}`;
         }
-        if (state.vipUsedToday >= 300) render();
+        if (state.vipUsedToday >= VIP_DAILY_LIMIT_SEC) render();
       }
     }, 1000);
   } else if (!shouldRun && vipTimerInterval) {
@@ -1268,12 +1305,25 @@ function syncVipTimer() {
   }
 }
 
+function autoResizeChatInput(el) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+}
+
 // --- Renderers ---
 function render() {
   applyTheme();
   syncVipTimer();
   const root = document.getElementById("app");
   if (!root) return;
+
+  const activeEl = document.activeElement;
+  const preserveId = activeEl?.id === "chat-msg-input" || activeEl?.id === "vip-text-input" || activeEl?.id === "custom-speaking-input"
+    ? activeEl.id
+    : null;
+  const selStart = preserveId ? activeEl.selectionStart : null;
+  const selEnd = preserveId ? activeEl.selectionEnd : null;
 
   if (state.screen === "splash") {
     root.innerHTML = renderSplash();
@@ -1298,6 +1348,20 @@ function render() {
   }
   if (state.selectedPeerUid) {
     root.insertAdjacentHTML("beforeend", renderPeerProfileModal());
+  }
+
+  const chatInput = document.getElementById("chat-msg-input");
+  if (chatInput) autoResizeChatInput(chatInput);
+  const vipInput = document.getElementById("vip-text-input");
+  if (vipInput) autoResizeChatInput(vipInput);
+  if (preserveId) {
+    const restored = document.getElementById(preserveId);
+    if (restored) {
+      restored.focus({ preventScroll: true });
+      if (selStart !== null && selEnd !== null && typeof restored.setSelectionRange === "function") {
+        try { restored.setSelectionRange(selStart, selEnd); } catch {}
+      }
+    }
   }
 }
 
@@ -1703,7 +1767,7 @@ function renderVipTab() {
     `;
   }
 
-  const rem = Math.max(0, 300 - state.vipUsedToday);
+  const rem = Math.max(0, VIP_DAILY_LIMIT_SEC - state.vipUsedToday);
   const timerStr = `${String(Math.floor(rem / 60)).padStart(2, "0")}:${String(rem % 60).padStart(2, "0")}`;
   const reply = state.vipLatestReply;
 
@@ -1747,7 +1811,7 @@ function renderVipTab() {
               <button class="icon-btn" data-action="speak-tts" data-woman="1" data-text="${esc(m.reply.teacherReplyEnglish)}" style="min-width:40px;min-height:40px;">🔊</button>
             </div>
             <div class="ltr" style="font-weight:700;margin-top:6px;">${esc(m.reply.teacherReplyEnglish)}</div>
-            <div style="font-size:0.9rem;color:var(--text-muted);margin-top:4px;">${esc(m.reply.teacherReplyNative)}</div>
+            <div style="font-size:0.9rem;color:var(--text-muted);margin-top:4px;unicode-bidi:plaintext;">${esc(m.reply.teacherReplyNative)}</div>
           </div>
         `).join("")}
       </div>
@@ -1760,12 +1824,12 @@ function renderVipTab() {
           <p style="margin:6px 0 0;font-size:0.88rem;color:var(--text-muted);">${esc(uiText("vip_time_up_desc", L))}</p>
         </div>
       ` : `
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="icon-btn" data-action="toggle-vip-rec" style="background:${state.isRecording ? "var(--red)" : "var(--blue-primary)"};color:#fff;border:none;border-radius:50%;" ${state.vipBusy ? "disabled" : ""}>
+        <div style="display:flex;gap:8px;align-items:flex-end;">
+          <button class="icon-btn" data-action="toggle-vip-rec" style="background:${state.isRecording ? "var(--red)" : "var(--blue-primary)"};color:#fff;border:none;border-radius:50%;flex-shrink:0;" ${state.vipBusy ? "disabled" : ""}>
             ${state.isRecording ? "⏹" : "🎙️"}
           </button>
-          <input id="vip-text-input" class="text-input" placeholder="${esc(uiText("vip_type_hint", L))}" />
-          <button class="icon-btn" data-action="send-vip-text" style="background:var(--blue-primary);color:#fff;border:none;border-radius:50%;" ${state.vipBusy ? "disabled" : ""}>➤</button>
+          <textarea id="vip-text-input" class="text-input chat-textarea" rows="1" placeholder="${esc(uiText("vip_type_hint", L))}" ${state.vipBusy ? "disabled" : ""}>${esc(state.vipDraft || "")}</textarea>
+          <button class="icon-btn" data-action="send-vip-text" style="background:var(--blue-primary);color:#fff;border:none;border-radius:50%;flex-shrink:0;" ${state.vipBusy ? "disabled" : ""}>➤</button>
         </div>
       `}
     </div>
@@ -2303,41 +2367,43 @@ function renderChatOverlay() {
 
   return `
     <div class="chat-room">
-      <div class="top-header" style="position:static;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <button class="icon-btn" data-action="close-overlay">→</button>
+      <div class="top-header" style="position:static;flex-shrink:0;">
+        <div style="display:flex;align-items:center;gap:10px;width:100%;max-width:760px;margin:0 auto;">
+          <button class="icon-btn" data-action="close-overlay" aria-label="Back">→</button>
           ${renderAvatarHtml(peer, 42)}
-          <div>
-            <strong>${esc(peer.displayName)}</strong>
+          <div style="min-width:0;flex:1;">
+            <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(peer.displayName)}</strong>
             <div style="font-size:0.78rem;color:var(--text-muted);">${peer.online ? esc(uiText("status_online", L)) : esc(uiText("status_offline", L))}</div>
           </div>
         </div>
       </div>
 
       <div id="chat-scroll-box" class="chat-messages">
-        ${state.chatMessages.length === 0 ? `<div class="card" style="text-align:center;">${esc(uiText("start_chat_hint", L))}</div>` :
+        ${state.chatMessages.length === 0 ? `<div class="card" style="text-align:center;margin:auto 0;">${esc(uiText("start_chat_hint", L))}</div>` :
           state.chatMessages.map((m) => {
             const mine = m.senderId === uid;
-            const tr = state.msgTranslations[m.id];
+            const trObj = state.msgTranslations[m.id];
+            const trText = typeof trObj === "string" ? trObj : trObj?.text;
+            const trDir = typeof trObj === "object" && trObj?.dir ? trObj.dir : "auto";
             const ticks = mine ? (m.status === "SEEN" ? '<span class="ticks seen">✓✓</span>' : m.status === "DELIVERED" ? '✓✓' : '✓') : "";
             return `
               <div class="bubble ${mine ? "mine" : "peer"}">
-                <div>${esc(m.text)}</div>
+                <div dir="auto" style="unicode-bidi:plaintext;">${esc(m.text)}</div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:0.75rem;opacity:0.85;">
                   <span>${ticks}</span>
-                  <button data-action="translate-msg" data-id="${esc(m.id)}" data-text="${esc(m.text)}" style="background:none;border:none;color:inherit;cursor:pointer;text-decoration:underline;font-size:0.75rem;">🌐 ${esc(uiText("translate_msg_btn", L))}</button>
+                  <button data-action="translate-msg" data-id="${esc(m.id)}" data-text="${esc(m.text)}" style="background:none;border:none;color:inherit;cursor:pointer;text-decoration:underline;font-size:0.75rem;padding:2px 0;">🌐 ${esc(uiText("translate_msg_btn", L))}</button>
                 </div>
-                ${tr ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.2);font-size:0.86rem;">${esc(tr)}</div>` : ""}
+                ${trText ? `<div class="bubble-trans" dir="${trDir}">${esc(trText)}</div>` : ""}
               </div>
             `;
           }).join("")}
       </div>
 
-      <div style="padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1.5px solid var(--outline);">
+      <div class="chat-composer">
         ${!isFriend ? `<div style="text-align:center;color:var(--red);font-weight:700;">${esc(uiText("chat_locked_not_friend", L))}</div>` : `
-          <div style="display:flex;gap:8px;">
-            <input id="chat-msg-input" class="text-input" placeholder="${esc(uiText("chat_type_hint", L))}" />
-            <button class="icon-btn" data-action="send-chat-msg" style="background:var(--blue-primary);color:#fff;border:none;border-radius:50%;">➤</button>
+          <div style="display:flex;gap:8px;align-items:flex-end;">
+            <textarea id="chat-msg-input" class="text-input chat-textarea" rows="1" placeholder="${esc(uiText("chat_type_hint", L))}">${esc(state.chatDraft || "")}</textarea>
+            <button class="icon-btn" data-action="send-chat-msg" aria-label="Send" style="background:var(--blue-primary);color:#fff;border:none;border-radius:50%;flex-shrink:0;">➤</button>
           </div>
         `}
       </div>
@@ -2436,6 +2502,12 @@ function renderAvatarHtml(entry, size = 48) {
 document.addEventListener("input", (e) => {
   if (e.target.id === "custom-speaking-input") {
     state.customPhrase = e.target.value;
+  } else if (e.target.id === "chat-msg-input") {
+    state.chatDraft = e.target.value;
+    autoResizeChatInput(e.target);
+  } else if (e.target.id === "vip-text-input") {
+    state.vipDraft = e.target.value;
+    autoResizeChatInput(e.target);
   } else if (e.target.id === "admin-search-input") {
     state.adminSearch = e.target.value;
     const pos = e.target.selectionStart;
@@ -2452,16 +2524,22 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("keydown", async (e) => {
-  if (e.key === "Enter" && e.target.id === "vip-text-input") {
+  if (e.key === "Enter" && !e.shiftKey && e.target.id === "vip-text-input") {
+    e.preventDefault();
     const val = e.target.value.trim();
     if (val && !state.vipBusy) {
+      state.vipDraft = "";
       e.target.value = "";
+      autoResizeChatInput(e.target);
       await runVipInteraction(null, val);
     }
-  } else if (e.key === "Enter" && e.target.id === "chat-msg-input") {
+  } else if (e.key === "Enter" && !e.shiftKey && e.target.id === "chat-msg-input") {
+    e.preventDefault();
     const val = e.target.value.trim();
     if (val && state.activeChatPeerUid) {
+      state.chatDraft = "";
       e.target.value = "";
+      autoResizeChatInput(e.target);
       await sendChatMessage(state.activeChatPeerUid, val);
     }
   }
@@ -2796,8 +2874,10 @@ document.addEventListener("click", async (e) => {
   } else if (act === "send-vip-text") {
     const inp = document.getElementById("vip-text-input");
     const val = inp?.value.trim() || "";
-    if (val) {
+    if (val && !state.vipBusy) {
+      state.vipDraft = "";
       inp.value = "";
+      autoResizeChatInput(inp);
       await runVipInteraction(null, val);
     }
   } else if (act === "social-subtab") {
@@ -2865,19 +2945,29 @@ document.addEventListener("click", async (e) => {
     const inp = document.getElementById("chat-msg-input");
     const val = inp?.value.trim() || "";
     if (val && state.activeChatPeerUid) {
+      state.chatDraft = "";
       inp.value = "";
+      autoResizeChatInput(inp);
       await sendChatMessage(state.activeChatPeerUid, val);
     }
   } else if (act === "translate-msg") {
     const msgId = el.dataset.id;
     const text = el.dataset.text;
-    state.msgTranslations[msgId] = uiText("translating_msg", state.language);
+    state.msgTranslations[msgId] = { text: uiText("translating_msg", state.language), dir: "rtl" };
     render();
     try {
-      const target = state.language === "arabic" ? "arabic" : "kurdish";
-      state.msgTranslations[msgId] = await translateMessageWithAi(text, target, state.language);
+      const hasArabicScript = /[\u0600-\u06FF]/.test(text);
+      const hasLatinScript = /[A-Za-z]/.test(text);
+      const target = hasArabicScript && !hasLatinScript
+        ? "english"
+        : (state.language === "arabic" ? "arabic" : "kurdish");
+      const translatedText = await translateMessageWithAi(text, target, state.language);
+      state.msgTranslations[msgId] = {
+        text: translatedText,
+        dir: target === "english" ? "ltr" : "rtl"
+      };
     } catch (err) {
-      state.msgTranslations[msgId] = err?.message || "Translation unavailable.";
+      state.msgTranslations[msgId] = { text: err?.message || "Translation unavailable.", dir: "auto" };
     }
     render();
   } else if (act === "toggle-haptics") {
@@ -2939,7 +3029,7 @@ async function toggleMicRecording(onAudioReady) {
 }
 
 async function runVipInteraction(audio, text) {
-  if (state.vipUsedToday >= 300) return;
+  if (state.vipUsedToday >= VIP_DAILY_LIMIT_SEC) return;
   state.vipBusy = true;
   state.vipError = "";
   if (text) state.vipMessages.push({ isUser: true, text });

@@ -1,4 +1,4 @@
-const CACHE_NAME = "zimanek-pwa-v6";
+const CACHE_NAME = "zimanek-pwa-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
