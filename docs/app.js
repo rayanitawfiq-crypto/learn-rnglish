@@ -316,7 +316,7 @@ const micRecorder = new WebAudioRecorder();
 
 // --- Gemini API + Firebase AI Logic (Web) ---
 async function callGeminiRest(apiKey, parts, jsonMode = true) {
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"];
   let lastErr = null;
   for (const modelId of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
@@ -347,7 +347,9 @@ async function callGeminiRest(apiKey, parts, jsonMode = true) {
     const err = new Error(msg);
     err.status = resp.status;
     lastErr = err;
-    if (![404, 429, 503].includes(resp.status)) {
+    const isRetriableModelErr = [400, 404, 410, 429, 503].includes(resp.status) ||
+      /no longer available|deprecated|not found|not supported/i.test(msg);
+    if (!isRetriableModelErr) {
       throw err;
     }
   }
@@ -360,9 +362,22 @@ async function callGeminiFirebaseAi(parts) {
     fbAiModule = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-ai.js`);
   }
   const ai = fbAiModule.getAI(fbApp, { backend: new fbAiModule.GoogleAIBackend() });
-  const model = fbAiModule.getGenerativeModel(ai, { model: "gemini-2.5-flash" });
-  const res = await model.generateContent(parts);
-  return res.response.text();
+  const models = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"];
+  let lastErr = null;
+  for (const modelName of models) {
+    try {
+      const model = fbAiModule.getGenerativeModel(ai, { model: modelName });
+      const res = await model.generateContent(parts);
+      return res.response.text();
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err?.message || "");
+      if (/app check|401|403|api key|permission|blocked/i.test(msg)) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr || new Error("Firebase AI unavailable.");
 }
 
 function localizedAiConfigError(lang, rawErr) {

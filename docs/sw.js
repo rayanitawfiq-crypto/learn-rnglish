@@ -1,4 +1,4 @@
-const CACHE_NAME = "fluentpath-pwa-v5";
+const CACHE_NAME = "zimanek-pwa-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
